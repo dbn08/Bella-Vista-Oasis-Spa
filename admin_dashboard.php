@@ -99,7 +99,7 @@ function bv_render_login(string $error, ?array $notice): void { ?>
 body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;
        background:linear-gradient(160deg,#f7f1e8,#eadcc8); font-family:"Jost",system-ui,sans-serif; color:#3f2d20; }
 .box { width:min(420px,100%); background:#fffdf9; border:1px solid #e8dccb; border-radius:28px; padding:40px 36px; box-shadow:0 24px 60px rgba(63,45,32,.14); }
-.mark { width:54px; height:54px; margin:0 auto 14px; border-radius:50%; border:1px solid #cdbfae; display:flex; align-items:center; justify-content:center; color:#b58a52; font-size:22px; }
+.mark { width:96px; height:66px; margin:0 auto 16px; background:#5a4030; -webkit-mask:url('assets/images/logo-transparent.png') center/contain no-repeat; mask:url('assets/images/logo-transparent.png') center/contain no-repeat; }
 h1 { margin:0; text-align:center; font-family:"Cormorant Garamond",Georgia,serif; font-weight:600; font-size:30px; letter-spacing:.18em; }
 .sub { text-align:center; font-size:12px; letter-spacing:.3em; color:#6f5f52; margin:4px 0 28px; }
 label { display:block; font-size:13px; font-weight:500; margin-bottom:16px; }
@@ -115,7 +115,7 @@ button:hover { background:#46301f; }
 </head>
 <body>
 <form class="box" method="post" autocomplete="off">
-    <div class="mark">✦</div>
+    <div class="mark" role="img" aria-label="Bella Vista"></div>
     <h1>BELLA VISTA</h1>
     <div class="sub">OASIS SPA · ADMIN</div>
     <?php if ($notice): ?><div class="msg <?= $notice[0] === 'success' ? 'ok' : 'err' ?>"><?= bv_h($notice[1]) ?></div><?php endif; ?>
@@ -651,7 +651,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $desc   = trim($_POST['description'] ?? '');
             $minG   = filter_var($_POST['min_guests'] ?? '', FILTER_VALIDATE_INT);
             $maxG   = filter_var($_POST['max_guests'] ?? '', FILTER_VALIDATE_INT);
-            $dur    = filter_var($_POST['duration'] ?? '', FILTER_VALIDATE_INT);
             $price  = filter_var($_POST['price'] ?? '', FILTER_VALIDATE_FLOAT);
             $active = !empty($_POST['is_active']) ? 1 : 0;
             $amenList = array_filter(array_map('trim', preg_split('/[\r\n,]+/', (string)($_POST['amenities'] ?? ''))), 'strlen');
@@ -659,7 +658,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($rname === '' || mb_strlen($rname) > 120) { bv_flash('error', 'Enter a room name (max 120 chars).'); bv_back($back); }
             if (!$minG || !$maxG || $minG < 1 || $maxG < $minG || $maxG > BV_MAX_GUESTS) { bv_flash('error', 'Guest capacity must be 1 to ' . BV_MAX_GUESTS . '.'); bv_back($back); }
-            if (!$dur || $dur < 5 || $dur > 600) { bv_flash('error', 'Duration must be 5 to 600 mins.'); bv_back($back); }
             if ($price === false || $price < 0 || $price > 1000000) { bv_flash('error', 'Enter a valid room fee.'); bv_back($back); }
 
             $old = null;
@@ -669,12 +667,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $found = $st->fetch();
                 if (!$found) { bv_flash('error', 'Room not found.'); bv_back($back); }
                 $old = $found['image'] ?? null;
-                $pdo->prepare('UPDATE rooms SET name = ?, description = ?, amenities = ?, min_guests = ?, max_guests = ?, duration_minutes = ?, price = ?, active = ? WHERE id = ?')
-                    ->execute([$rname, $desc, $amen, $minG, $maxG, $dur, $price, $active, $id]);
+                $pdo->prepare('UPDATE rooms SET name = ?, description = ?, amenities = ?, min_guests = ?, max_guests = ?, price = ?, active = ? WHERE id = ?')
+                    ->execute([$rname, $desc, $amen, $minG, $maxG, $price, $active, $id]);
                 $msg = 'Room updated.';
             } else {
-                $pdo->prepare('INSERT INTO rooms (name, description, amenities, min_guests, max_guests, duration_minutes, price, active) VALUES (?,?,?,?,?,?,?,?)')
-                    ->execute([$rname, $desc, $amen, $minG, $maxG, $dur, $price, $active]);
+                $pdo->prepare('INSERT INTO rooms (name, description, amenities, min_guests, max_guests, duration_minutes, price, active) VALUES (?,?,?,?,?,60,?,?)')
+                    ->execute([$rname, $desc, $amen, $minG, $maxG, $price, $active]);
                 $id = (int)$pdo->lastInsertId();
                 $msg = 'Room added.';
             }
@@ -843,12 +841,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $st->execute([$id]);
                     $img = $st->fetchColumn();
                 }
+                $deleted = false;
                 try {
                     $pdo->prepare("DELETE FROM $table WHERE id = ?")->execute([$id]);
+                    $deleted = true;
+                } catch (PDOException $e) {
+                    /* Linked to past bookings: detach the link (the booking keeps its saved item names) and retry. */
+                    if ($kind === 'service') {
+                        try {
+                            $pdo->prepare('UPDATE appointments SET service_id = NULL WHERE service_id = ?')->execute([$id]);
+                            $pdo->prepare("DELETE FROM $table WHERE id = ?")->execute([$id]);
+                            $deleted = true;
+                        } catch (PDOException $e2) {
+                            error_log('delete_item retry failed: ' . $e2->getMessage());
+                        }
+                    }
+                }
+                if ($deleted) {
                     if ($img) bv_remove_file($img, 'assets/images/' . $table . '/');
                     bv_flash('success', 'Deleted.');
-                } catch (PDOException $e) {
-                    bv_flash('error', 'Item is linked to bookings. Deactivate it instead.');
+                } else {
+                    bv_flash('error', 'Item is linked to bookings and cannot be deleted. Deactivate it instead.');
                 }
             }
             bv_back($back);
@@ -1080,7 +1093,7 @@ a { color:inherit; }
 .topbar { background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
 .topbar-in { max-width:1360px; margin:0 auto; padding:14px 24px; display:flex; align-items:center; gap:20px; flex-wrap:wrap; }
 .brand { display:flex; align-items:center; gap:12px; text-decoration:none; }
-.brand-mark { width:42px; height:42px; border-radius:50%; border:1px solid #cdbfae; display:flex; align-items:center; justify-content:center; color:#b58a52; font-size:18px; }
+.brand-mark { width:64px; height:44px; flex-shrink:0; background:#5f7f66 ; -webkit-mask:url('assets/images/logo-transparent.png') center/contain no-repeat; mask:url('assets/images/logo-transparent.png') center/contain no-repeat; }
 .brand-text { font-family:var(--serif); font-size:20px; letter-spacing:.2em; line-height:1.1; }
 .brand-text small { display:block; font-family:var(--sans); font-size:10px; letter-spacing:.3em; color:var(--muted); }
 .tabs { display:flex; gap:4px; flex:1; overflow-x:auto; }
@@ -1239,7 +1252,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
 <header class="topbar">
     <div class="topbar-in">
         <a class="brand" href="admin_dashboard.php">
-            <span class="brand-mark">✦</span>
+            <span class="brand-mark" role="img" aria-label="Bella Vista"></span>
             <span class="brand-text">BELLA VISTA<small>OASIS SPA · ADMIN</small></span>
         </a>
         <nav class="tabs">
@@ -1473,18 +1486,17 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
         <div class="empty-state">No rooms yet. Click Add room to create one.</div>
     <?php else: ?>
     <div class="card table-card"><div class="table-wrap"><table class="tbl">
-        <thead><tr><th>Picture</th><th>Room &amp; description</th><th>Capacity</th><th>Duration</th><th>Room Fee</th><th>Status</th><th class="right">Actions</th></tr></thead>
+        <thead><tr><th>Picture</th><th>Room &amp; description</th><th>Capacity</th><th>Room Fee</th><th>Status</th><th class="right">Actions</th></tr></thead>
         <tbody>
         <?php foreach ($rooms as $r):
             $rdata = ['id' => (int)$r['id'], 'name' => $r['name'], 'description' => $r['description'] ?? '', 'amenities' => str_replace(',', "\n", (string)($r['amenities'] ?? '')),
                       'min_guests' => (int)$r['min_guests'], 'max_guests' => (int)$r['max_guests'],
-                      'duration' => (int)$r['duration_minutes'], 'price' => (float)$r['price'], 'active' => (int)$r['active'], 'image' => $r['image'] ?? ''];
+                      'price' => (float)$r['price'], 'active' => (int)$r['active'], 'image' => $r['image'] ?? ''];
         ?>
             <tr>
                 <td><div class="thumb"><?= bv_thumb($r['image'] ?? '', '⌂') ?></div></td>
                 <td><strong><?= bv_h($r['name']) ?></strong><small class="clamp"><?= bv_h($r['description'] ?? '') ?></small></td>
                 <td><?= (int)$r['min_guests'] ?>–<?= (int)$r['max_guests'] ?> guest<?= (int)$r['max_guests'] > 1 ? 's' : '' ?></td>
-                <td><?= (int)$r['duration_minutes'] ?> min</td>
                 <td><strong><?= (float)$r['price'] > 0 ? bv_money($r['price']) : 'Included' ?></strong></td>
                 <td><?= $r['active'] ? '<span class="badge b-confirmed">Active</span>' : '<span class="badge b-cancelled">Hidden</span>' ?></td>
                 <td class="right"><div class="actions">
@@ -1799,7 +1811,6 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
         <label class="full">Amenities (one per line)<textarea name="amenities" rows="4" placeholder="Private Treatment Bed&#10;Aromatherapy Diffuser"></textarea></label>
         <label>Minimum Guests<input type="number" name="min_guests" min="1" max="6" required value="1"></label>
         <label>Maximum Guests<input type="number" name="max_guests" min="1" max="6" required value="1"></label>
-        <label>Duration (minutes)<input type="number" name="duration" min="5" max="600" step="5" required value="60"></label>
         <label>Room Fee (₱)<input type="number" name="price" min="0" step="0.01" required value="0"></label>
         <div class="full">
             <label>Picture (JPG, PNG or WEBP, max 3 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
@@ -1972,7 +1983,6 @@ function openRoom(d) {
         rf.elements.amenities.value = d.amenities || '';
         rf.elements.min_guests.value = d.min_guests;
         rf.elements.max_guests.value = d.max_guests;
-        rf.elements.duration.value = d.duration;
         rf.elements.price.value = d.price;
         rf.elements.is_active.checked = !!d.active;
     }
@@ -2070,7 +2080,7 @@ function askConfirm(title, message, yesLabel, noLabel) {
 const CONFIRMS = {
     delete_appointment: ['Delete booking?', 'This cannot be undone.', 'Yes, delete'],
     delete_room:        ['Delete room?', 'This cannot be undone.', 'Yes, delete'],
-    delete_item:        ['Delete item?', 'This cannot be undone.', 'Yes, delete'],
+    delete_item:        ['Delete item?', 'Past bookings keep their saved details. This cannot be undone.', 'Yes, delete'],
     save_appointment:   ['Save booking?', 'Booking details and totals will be saved.', 'Yes, save'],
     save_room:          ['Save room?', 'Room changes will appear on the booking page.', 'Yes, save'],
     save_item:          ['Save changes?', 'Updated details will appear on the booking page.', 'Yes, save'],
