@@ -205,3 +205,17 @@ html{scroll-padding-top:80px}
 @media(max-width:760px){
   .service-card{min-height:480px;padding:24px 24px 28px}
 }
+
+/* =========================================================
+   TREATMENT CARDS: mas maliit
+   ========================================================= */
+.service-card{min-height:430px;padding:20px 22px 24px;outline-offset:5px}
+.service-duration{font-size:11px;letter-spacing:.24em}
+.service-card h3{font-size:22px;margin-bottom:8px}
+.service-card p:not(.service-duration){font-size:13.5px;line-height:1.5;margin-bottom:12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.service-bottom{padding-top:12px}
+.service-bottom strong{font-size:20px}
+.service-bottom a{font-size:11px;padding:7px 12px;letter-spacing:.1em}
+@media(max-width:760px){
+  .service-card{min-height:400px;padding:20px 22px 24px}
+}
