@@ -159,7 +159,7 @@ try {
 
     function perView() {
       var w = window.innerWidth;
-      return w > 1080 ? 3 : (w > 760 ? 2 : 1);
+      return w > 1280 ? 4 : (w > 1080 ? 3 : (w > 760 ? 2 : 1));
     }
 
     function go(i) {
