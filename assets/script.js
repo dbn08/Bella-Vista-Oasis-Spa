@@ -46,7 +46,7 @@ try {
       '<ul class="addon-tags">' +
         ADDONS.map(function (g) { return '<li>' + esc(g.title) + '</li>'; }).join('') +
       '</ul>' +
-      '<div class="service-bottom"><strong>From ' + peso(min) + '</strong>' +
+      '<div class="service-bottom"><strong><small class="price-from">Start from</small>' + peso(min) + '</strong>' +
       '<a href="#" class="addons-open" role="button">View add-ons \u2192</a></div>';
     grid.appendChild(card);
 
@@ -353,6 +353,32 @@ try {
   else document.addEventListener('DOMContentLoaded', init);
 })();
 } catch (err) { console.error("Footer social links failed:", err); }
+
+/* ===== Presyo: "From" -> "Start from" ===== */
+try {
+/* Ang "From ₱500.00" sa bawat treatment card ay nagiging maliit na "Start from"
+   sa ibabaw ng presyo. Gumagana sa lahat ng card kahit saan galing ang presyo. */
+(function () {
+  function fixPrices() {
+    Array.prototype.forEach.call(document.querySelectorAll('.service-bottom strong'), function (el) {
+      if (el.querySelector('.price-from')) return;          /* tapos na */
+      var m = el.textContent.match(/^\s*From\s+(.+)$/i);
+      if (!m) return;
+      var label = document.createElement('small');
+      label.className = 'price-from';
+      label.textContent = 'Start from';
+      el.textContent = m[1];
+      el.insertBefore(label, el.firstChild);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fixPrices);
+  } else {
+    fixPrices();
+  }
+})();
+} catch (err) { console.error("Start-from price label failed:", err); }
 
 /* Bella Vista - touchpad swipe para sa Treatment slider.
    Hindi inaalis ang arrows. Ang two-finger swipe sa touchpad ay
