@@ -219,3 +219,30 @@ html{scroll-padding-top:80px}
 @media(max-width:760px){
   .service-card{min-height:400px;padding:20px 22px 24px}
 }
+
+/* =========================================================
+   "OUR STORY" ARCH PHOTO: reception ng spa
+   Ilagay ang reception.jpg sa assets/images/
+   ========================================================= */
+.intro-art{
+  background:
+    linear-gradient(180deg,rgba(30,44,35,0) 58%,rgba(30,44,35,.55)),
+    #cfdccf url('images/reception.jpg') 56% center/cover;
+}
+/* Nasa litrato na ang BV logo, kaya hindi na kailangan ang logo sa ibabaw.
+   Ang "EST. 2026" na lang ang natitira (puti, sa ibabang bahagi ng arch). */
+.art-circle{background:none;filter:none}
+
+/* =========================================================
+   ADD-ONS CARD: bagong larawan (towels, kandila at langis)
+   Ilagay ang addons.jpg sa assets/images/
+   ========================================================= */
+.service-grid .service-card.service-card--addons::before{background:#c9b79f url('images/addons.jpg') center/cover !important}
+/* mas madilim sa taas ng card na ito para mabasa ang puting text sa maliwanag na larawan */
+.service-grid .service-card.service-card--addons::after{background:linear-gradient(180deg,rgba(24,36,28,.50) 0%,rgba(24,36,28,.58) 40%,rgba(24,36,28,.92) 100%) !important}
+
+/* =========================================================
+   PRESYO: "Start from" (maliit na label sa ibabaw ng presyo)
+   ========================================================= */
+.service-bottom strong{display:flex;flex-direction:column;line-height:1.1;white-space:nowrap}
+.service-bottom strong .price-from{font:500 10.5px/1.3 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--gold-soft);margin-bottom:3px}
