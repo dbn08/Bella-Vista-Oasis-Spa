@@ -280,16 +280,22 @@ $catalogServices = [
 ];
 
 $catalogPackages = [
-    ['id' => 1, 'room_type' => 'single', 'max_guests' => 1, 'name' => 'Relaxation Package', 'duration_minutes' => 90, 'price' => 999, 'description' => 'Swedish Massage, Foot Spa, Complimentary Tea'],
-    ['id' => 2, 'room_type' => 'single', 'max_guests' => 1, 'name' => 'Beauty Care Package', 'duration_minutes' => 120, 'price' => 1199, 'description' => 'Basic Facial, Foot Spa, Manicure'],
-    ['id' => 3, 'room_type' => 'single', 'max_guests' => 1, 'name' => 'Premium Wellness Package', 'duration_minutes' => 150, 'price' => 1499, 'description' => 'Aromatherapy Massage, Body Scrub, Hydrating Facial'],
-    ['id' => 4, 'room_type' => 'couples', 'max_guests' => 2, 'name' => 'Couple Relaxation Package', 'duration_minutes' => 90, 'price' => 1899, 'description' => 'Swedish Massage (2), Foot Spa (2), Complimentary Tea'],
-    ['id' => 5, 'room_type' => 'couples', 'max_guests' => 2, 'name' => 'Couple Premium Package', 'duration_minutes' => 120, 'price' => 2499, 'description' => 'Hot Stone Massage (2), Body Scrub (2), Complimentary Refreshments'],
-    ['id' => 6, 'room_type' => 'couples', 'max_guests' => 2, 'name' => 'Couple Beauty Package', 'duration_minutes' => 120, 'price' => 2199, 'description' => 'Swedish Massage (2), Basic Facial (2), Foot Spa (2)'],
-    ['id' => 7, 'room_type' => 'family', 'max_guests' => 6, 'name' => 'Family Bonding Package', 'duration_minutes' => 90, 'price' => 3499, 'description' => 'Swedish Massage, Foot Spa, Complimentary Refreshments'],
-    ['id' => 8, 'room_type' => 'family', 'max_guests' => 6, 'name' => 'Family Wellness Package', 'duration_minutes' => 120, 'price' => 4499, 'description' => 'Swedish Massage, Body Scrub, Complimentary Tea'],
-    ['id' => 9, 'room_type' => 'family', 'max_guests' => 6, 'name' => 'Family Premium Package', 'duration_minutes' => 150, 'price' => 5499, 'description' => 'Aromatherapy Massage, Basic Facial, Foot Spa, Complimentary Refreshments'],
+    ['id' => 1, 'room_type' => 'single',  'name' => 'Relaxation Package',      'duration_minutes' => 90,  'description' => 'Swedish Massage, Foot Spa, Complimentary Tea', 'variants' => [[1, 999]]],
+    ['id' => 2, 'room_type' => 'single',  'name' => 'Beauty Care Package',     'duration_minutes' => 120, 'description' => 'Basic Facial, Foot Spa, Manicure', 'variants' => [[1, 1199]]],
+    ['id' => 3, 'room_type' => 'single',  'name' => 'Premium Wellness Package','duration_minutes' => 150, 'description' => 'Aromatherapy Massage, Body Scrub, Hydrating Facial', 'variants' => [[1, 1499]]],
+    ['id' => 4, 'room_type' => 'couples', 'name' => 'Couple Relaxation Package','duration_minutes' => 90,  'description' => 'Swedish Massage for 2, Foot Spa for 2, Complimentary Tea', 'variants' => [[2, 1899]]],
+    ['id' => 5, 'room_type' => 'couples', 'name' => 'Couple Premium Package',  'duration_minutes' => 120, 'description' => 'Hot Stone Massage for 2, Body Scrub for 2, Complimentary Refreshments', 'variants' => [[2, 2499]]],
+    ['id' => 6, 'room_type' => 'couples', 'name' => 'Couple Beauty Package',   'duration_minutes' => 120, 'description' => 'Swedish Massage for 2, Basic Facial for 2, Foot Spa for 2', 'variants' => [[2, 2199]]],
+    ['id' => 7, 'room_type' => 'family',  'name' => 'Family Bonding Package',  'duration_minutes' => 90,  'description' => 'Swedish Massage, Foot Spa, Complimentary Refreshments', 'variants' => [[4, 2499], [6, 3499]]],
+    ['id' => 8, 'room_type' => 'family',  'name' => 'Family Wellness Package', 'duration_minutes' => 120, 'description' => 'Swedish Massage, Body Scrub, Complimentary Tea', 'variants' => [[4, 3199], [6, 4499]]],
+    ['id' => 9, 'room_type' => 'family',  'name' => 'Family Premium Package',  'duration_minutes' => 150, 'description' => 'Aromatherapy Massage, Basic Facial, Foot Spa, Complimentary Refreshments', 'variants' => [[4, 3899], [6, 5499]]],
 ];
+// Each package is priced per party size ("variants"): [number of guests, price for the whole party].
+foreach ($catalogPackages as &$cpRef) {
+    $cpRef['max_guests'] = max(array_column($cpRef['variants'], 0));
+    $cpRef['price']      = min(array_column($cpRef['variants'], 1));
+}
+unset($cpRef);
 
 try {
     $svcCols = $pdo->query("SHOW COLUMNS FROM services")->fetchAll(PDO::FETCH_COLUMN);
@@ -355,6 +361,40 @@ try {
     $packages = $catalogPackages;
 }
 
+// Price per party size for each package. Seeded once per package, so edits made later are kept.
+$packageVariants = [];
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS package_variants (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        package_id INT NOT NULL,
+        guests INT NOT NULL,
+        price DECIMAL(10,2) NOT NULL,
+        UNIQUE KEY uq_package_guests (package_id, guests)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pkgIdByName = [];
+    foreach ($packages as $pk) $pkgIdByName[strtolower(trim((string)$pk['name']))] = (int)$pk['id'];
+    $hasVar = $pdo->prepare('SELECT COUNT(*) FROM package_variants WHERE package_id = ?');
+    $insVar = $pdo->prepare('INSERT IGNORE INTO package_variants (package_id, guests, price) VALUES (?, ?, ?)');
+    foreach ($catalogPackages as $cp) {
+        $pid = $pkgIdByName[strtolower(trim($cp['name']))] ?? 0;
+        if (!$pid) continue;
+        $hasVar->execute([$pid]);
+        if ((int)$hasVar->fetchColumn() > 0) continue;
+        foreach ($cp['variants'] as $v) $insVar->execute([$pid, $v[0], $v[1]]);
+    }
+    foreach ($pdo->query('SELECT package_id, guests, price FROM package_variants ORDER BY package_id, guests')->fetchAll() as $v) {
+        $packageVariants[(int)$v['package_id']][] = ['guests' => (int)$v['guests'], 'price' => (float)$v['price']];
+    }
+} catch (Throwable $ex) {
+    error_log('book.php package variants: ' . $ex->getMessage());
+}
+foreach ($packages as $pk) {
+    $pid = (int)$pk['id'];
+    if (empty($packageVariants[$pid])) {
+        $packageVariants[$pid] = [['guests' => max(1, (int)($pk['max_guests'] ?? 1)), 'price' => (float)$pk['price']]];
+    }
+}
+
 try {
     $addons = $pdo->query('SELECT * FROM addons WHERE active = 1 ORDER BY name')->fetchAll();
 } catch (Throwable $ex) {
@@ -391,7 +431,7 @@ $errorField = (string)($_SESSION['booking_error_field'] ?? '');
 // Only these fields are sent back to the browser to refill the form after a server-side error.
 $oldForm = [];
 if ($error && is_array($_SESSION['booking_old'] ?? null)) {
-    foreach (['room_id', 'accommodation_type', 'guests', 'guest_items', 'addon_qty', 'appointment_date', 'appointment_time',
+    foreach (['room_id', 'accommodation_type', 'guests', 'guest_items', 'package_id', 'package_guests', 'addon_qty', 'appointment_date', 'appointment_time',
               'customer_name', 'email', 'phone', 'notes', 'payment_method', 'payment_provider', 'payment_plan', 'reference_no'] as $k) {
         if (isset($_SESSION['booking_old'][$k])) $oldForm[$k] = $_SESSION['booking_old'][$k];
     }
@@ -429,18 +469,17 @@ $bookingConfig = [
     --bv-font-display: "Cormorant Garamond", Georgia, serif;
     --bv-font-body: "Jost", system-ui, -apple-system, "Segoe UI", sans-serif;
     --bv-radius-card: 20px; --bv-radius-pill: 999px; --bv-btn-height: 42px;
-    --hdr-h: 0px; /* real header height, set by script so the sidebar can stick right below it */
+    --hdr-h: 0px;
 }
 
-/* Sticky header: stays on screen while scrolling */
 .site-header { min-height: 0 !important; padding: 10px 24px !important; position: sticky !important; top: 0 !important; z-index: 900 !important; background: var(--bv-card) !important; }
 .booking-layout { display: grid !important; grid-template-columns: 280px minmax(0, 1fr) !important; align-items: start !important; overflow: visible !important; }
-/* Sticky sidebar ("Your time, your ritual" and everything under it): stays beside the form while scrolling */
+
 .booking-aside { padding: 28px 24px !important; position: sticky !important; top: var(--hdr-h) !important; align-self: start !important; height: calc(100vh - var(--hdr-h)) !important; min-height: 0 !important; overflow-y: auto !important; }
 .booking-aside h1 { font-size: clamp(28px, 2.3vw, 38px) !important; line-height: 1.12 !important; }
-.booking-form-wrap { max-width: none !important; padding: 24px clamp(20px, 3vw, 44px) 120px !important; font-family: var(--bv-font-body); }
+.booking-form-wrap { max-width: none !important; padding: 28px clamp(20px, 3vw, 44px) 140px !important; font-family: var(--bv-font-body); line-height: 1.5; }
 .booking-form-wrap h3, .booking-form-wrap h4 { font-family: var(--bv-font-display); font-weight: 600; color: var(--bv-ink); }
-.booking-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 22px; }
+.booking-head { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-bottom: 30px; }
 .booking-head h2 { margin: 0; font-size: 32px; line-height: 1.1; }
 #stepper { scroll-margin-top: calc(var(--hdr-h) + 16px); }
 @media (max-width: 900px) {
@@ -448,9 +487,8 @@ $bookingConfig = [
     .booking-aside { position: static !important; height: auto !important; overflow: visible !important; }
 }
 
-/* Clickable Stepper */
-.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 9px 18px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
-.stepper li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--bv-muted-soft); cursor: pointer; user-select: none; transition: color .15s; }
+.stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 0; margin: 0; padding: 11px 24px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
+.stepper li { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; color: var(--bv-muted-soft); cursor: pointer; user-select: none; transition: color .15s; }
 .stepper li:hover { color: var(--bv-ink); }
 .stepper li::before { content: ""; width: 8px; height: 8px; border: 1.5px solid #b8aa9a; border-radius: 50%; }
 .stepper li:not(:last-child)::after { content: "›"; margin: 0 10px; color: #b8aa9a; }
@@ -461,9 +499,9 @@ $bookingConfig = [
 
 .step-panel { display: none; }
 .step-panel.active { display: block; }
-.step-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.step-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .step-head h3 { margin: 0; font-size: 28px; }
-.step-head.is-second { margin-top: 34px; }
+.step-head.is-second { margin-top: 48px; }
 .sub-section-title { font-family: var(--bv-font-display); font-size: 24px; font-weight: 600; margin: 24px 0 12px; color: var(--bv-ink); }
 .compact-step-wrap { max-width: 660px; }
 
@@ -476,10 +514,8 @@ $bookingConfig = [
 .step-nav.is-compact { max-width: 660px; }
 .step-nav #backBtn { margin-right: auto; }
 
-/* Error Alert Box */
 .alert.error { padding: 13px 18px; margin-bottom: 18px; border-radius: 14px; background: var(--bv-red-soft); border: 1px solid #f0c9c6; color: var(--bv-red); font-size: 14px; font-weight: 500; }
 
-/* Selected Accommodation Pill & Slide-Over Drawer */
 .selected-room-pill { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: var(--bv-radius-pill); background: var(--bv-green-soft); border: 1px solid #cfe0cc; color: #36593b; font-size: 13px; }
 .selected-room-pill[hidden] { display: none !important; }
 .selected-room-pill button { padding: 3px 10px; border-radius: var(--bv-radius-pill); border: 1px solid var(--bv-green); background: #fff; color: var(--bv-green); font: inherit; font-size: 11px; font-weight: 600; text-transform: uppercase; cursor: pointer; }
@@ -505,8 +541,7 @@ $bookingConfig = [
 .amenities-clean-list li { display: flex; gap: 9px; }
 .amenities-clean-list li::before { content: "✓"; width: 18px; height: 18px; border-radius: 50%; background: var(--bv-green-soft); color: var(--bv-green); display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; flex-shrink: 0; }
 
-/* Validation Red Warnings */
-.field-error { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--bv-red) !important; font-size: 12px !important; font-weight: 500; }
+.field-error { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--bv-red) !important; font-size: 12px !important; font-weight: 500; }
 .field-error:empty, .field-error[hidden] { display: none !important; }
 .field-error::before { content: "⚠"; font-size: 12px; }
 .field-notice { display: block; margin-top: 8px; color: #8a5a14; font-size: 12.5px; font-weight: 500; }
@@ -514,7 +549,6 @@ $bookingConfig = [
 .invalid-input { border-color: var(--bv-red) !important; background: var(--bv-red-soft) !important; box-shadow: 0 0 0 3px rgba(184, 50, 50, .15) !important; }
 .valid-input { border-color: var(--bv-green) !important; }
 
-/* Category Tabs & Sliders */
 .choice-tabs { display: flex; flex-wrap: wrap; gap: 6px 4px; margin: 0 0 16px; border-bottom: 1px solid var(--bv-line); }
 .choice-tab { margin-bottom: -1px; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--bv-muted); font: inherit; font-size: 13px; cursor: pointer; }
 .choice-tab.active { border-bottom-color: var(--bv-brown); color: var(--bv-brown); font-weight: 600; }
@@ -532,7 +566,6 @@ $bookingConfig = [
 .slider-btn.next { right: -12px; }
 .slider-btn:disabled { opacity: 0; pointer-events: none; }
 
-/* Arch Cards */
 .choice-card { position: relative; display: flex; flex: 0 0 clamp(240px, 30%, 285px); flex-direction: column; justify-content: flex-end; height: 405px; padding: 7px; border: 1px solid rgba(90, 64, 48, .55); border-radius: 210px 210px 18px 18px; cursor: pointer; scroll-snap-align: start; transition: transform .22s, border-color .22s, box-shadow .22s; overflow: visible; }
 .choice-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
 .choice-card:hover { transform: translateY(-4px); border-color: var(--bv-brown); box-shadow: 0 14px 28px rgba(45, 30, 18, .2); }
@@ -545,19 +578,18 @@ $bookingConfig = [
 .choice-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .thumb-ph { position: relative; z-index: 1; margin-bottom: 135px; color: rgba(247, 239, 228, .45); font-size: 44px; }
 
-.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; padding: 155px 16px 14px; overflow: visible; }
+.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 155px 18px 18px; overflow: visible; }
 .choice-facts { display: contents; }
 .choice-facts .fact:not(.price) { grid-column: 1 / -1; order: 1; color: rgba(247, 239, 228, .78); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
-/* Treatment / room names use the same cream color as the homepage treatment menu */
+
 .choice-card .choice-name,
 .booking-form-wrap .choice-card .choice-name,
 body.booking-page .booking-form-wrap .choice-card .choice-name { grid-column: 1 / -1; order: 2; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 22px; font-weight: 500; line-height: 1.2; text-shadow: 0 2px 14px rgba(0, 0, 0, .35); }
-.choice-desc { grid-column: 1 / -1; order: 3; display: -webkit-box; min-height: 4.1em; margin-bottom: 4px; overflow: hidden; color: #ecd7b3 !important; font-size: 12.5px; line-height: 1.42; text-shadow: 0 1px 6px rgba(22, 13, 8, .55); -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.choice-desc { grid-column: 1 / -1; order: 3; display: -webkit-box; min-height: 4.1em; margin: 2px 0 8px; overflow: hidden; color: #ecd7b3 !important; font-size: 12.5px; line-height: 1.42; text-shadow: 0 1px 6px rgba(22, 13, 8, .55); -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .choice-card .choice-facts .fact.price,
 .booking-form-wrap .choice-card .choice-facts .fact.price,
 body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { grid-column: 1; order: 4; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 20px; font-weight: 500; }
 
-/* Card Action Button */
 .choice-card .choice-btn {
     grid-column: 2 !important;
     justify-self: end !important;
@@ -590,8 +622,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .choice-card.selected .choice-btn .on { display: inline-flex !important; }
 .choice-card.selected .choice-btn .off { display: none !important; }
 
-/* Floating Guest Dropdown */
-.guest-assign-wrap { position: relative; grid-column: 1 / -1; order: 6; margin-top: 6px; }
+.guest-assign-wrap { position: relative; grid-column: 1 / -1; order: 6; margin-top: 10px; }
 .guest-assign-wrap[hidden] { display: none !important; }
 .guest-dd-trigger { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 12px; border-radius: var(--bv-radius-pill); border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .96); color: var(--bv-ink); font: inherit; font-size: 12px; cursor: pointer; }
 .guest-dd-trigger strong { color: var(--bv-green); }
@@ -602,8 +633,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .guest-dd-item:hover { background: var(--bv-sand-soft); }
 .guest-dd-item.is-all { border-bottom: 1px dashed var(--bv-line); margin-bottom: 4px; font-weight: 600; }
 
-/* Add-ons with - / + Stepper */
-.addon-dropdown-wrap { margin-top: 20px; max-width: 500px; }
+.addon-dropdown-wrap { margin-top: 30px; max-width: 500px; }
 .addon-trigger { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 18px; border: 1px solid var(--bv-line-strong); border-radius: var(--bv-radius-pill); background: var(--bv-card); font: inherit; font-size: 14px; cursor: pointer; }
 .addon-trigger.has-items { border-color: var(--bv-green); font-weight: 600; color: var(--bv-ink); }
 .addon-menu { margin-top: 6px; background: var(--bv-card); border: 1px solid var(--bv-line); border-radius: 18px; padding: 8px; box-shadow: 0 10px 24px rgba(63, 45, 32, .1); }
@@ -621,7 +651,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .addon-qty-btn:disabled { opacity: .35; cursor: not-allowed; }
 .addon-qty-val { min-width: 22px; text-align: center; font-weight: 700; font-size: 13px; color: var(--bv-ink); user-select: none; }
 
-/* Date & Time */
 .datetime-layout { display: grid; grid-template-columns: minmax(290px, 350px) minmax(290px, 410px); gap: 20px; }
 .datetime-card { display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--bv-line); border-radius: var(--bv-radius-card); background: var(--bv-card); }
 .datetime-card-head { display: flex; align-items: center; justify-content: space-between; height: 38px; margin-bottom: 12px; }
@@ -652,7 +681,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .legend-swatch.is-booked { background: #f4efe9; }
 @media (max-width: 900px) { .datetime-layout { grid-template-columns: 1fr; } }
 
-/* Payment */
 .pay-label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 .pay-select { position: relative; margin-bottom: 16px; }
 .pay-trigger { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 18px; border: 1px solid var(--bv-line-strong); border-radius: var(--bv-radius-pill); background: var(--bv-card); font: inherit; font-size: 14px; cursor: pointer; }
@@ -679,7 +707,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .pay-note { margin: 12px 0 0; font-size: 13px; color: var(--bv-muted); }
 .pay-detail { margin-top: 16px; padding-top: 16px; border-top: 1px dashed #e0d4c3; }
 .pay-where { display: grid; gap: 8px; padding: 14px; border-radius: 12px; background: var(--bv-sand-soft); font-size: 13px; }
-.pay-where div { display: flex; justify-content: space-between; }
+.pay-where div { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; }
 .prov-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px; }
 .prov-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--bv-line); border-radius: 14px; background: var(--bv-card); cursor: pointer; }
 .prov-row input { position: absolute; opacity: 0; }
@@ -688,7 +716,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .prov-panel { display: grid; grid-template-columns: 140px 1fr; gap: 18px; align-items: center; margin-top: 14px; padding: 16px; border: 1px solid var(--bv-line); border-radius: 16px; background: var(--bv-cream); }
 .pay-qr { width: 140px; height: 140px; padding: 6px; border: 1px solid var(--bv-line); border-radius: 12px; background: #fff; object-fit: contain; }
 .pay-qr.placeholder { display: flex; align-items: center; justify-content: center; border-style: dashed; color: var(--bv-muted-soft); font-size: 12px; }
-.prov-info dl > div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #f0e8dc; font-size: 13px; }
+.prov-info dl > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 7px 0; border-bottom: 1px solid #f0e8dc; font-size: 13px; }
 .prov-info dd { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
 .prov-amount { display: flex; justify-content: space-between; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #fff; font-size: 13px; }
 .copy-btn { height: 26px; padding: 0 10px; border: 1px solid var(--bv-brown); border-radius: var(--bv-radius-pill); background: transparent; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
@@ -697,7 +725,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .file-drop input { display: none; }
 .file-drop.has-file { border-style: solid; border-color: var(--bv-green); background: var(--bv-green-soft); }
 
-/* Floating Summary */
 .summary-card { position: fixed; right: 24px; bottom: 24px; z-index: 1000; width: 325px; max-width: calc(100vw - 24px); border: 1px solid #eadfce; border-radius: var(--bv-radius-card); background: var(--bv-cream); box-shadow: 0 18px 40px rgba(63, 45, 32, .22); }
 .summary-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: grab; user-select: none; }
 .summary-title { flex: 1; min-width: 0; }
@@ -708,20 +735,25 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .summary-card.is-open .summary-toggle { transform: rotate(180deg); }
 .summary-body { max-height: 60vh; padding: 12px 14px 14px; overflow-y: auto; border-top: 1px solid #eadfce; }
 .summary-body[hidden] { display: none; }
-.apply-all-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 8px 10px; border-radius: 12px; background: var(--bv-green-soft); font-size: 12px; color: #36593b; }
+.apply-all-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 10px; border-radius: 12px; background: var(--bv-green-soft); font-size: 12px; color: #36593b; }
 .apply-all-bar[hidden] { display: none; }
 .apply-all-btn { padding: 4px 10px; border-radius: var(--bv-radius-pill); border: 0; background: var(--bv-green); color: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .summary-box { padding: 10px 12px; border-radius: 12px; background: #efebe6; font-size: 12.5px; }
 .breakdown .row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
-.breakdown .row.sub { padding-left: 10px; color: var(--bv-muted); font-size: 12px; }
+.breakdown .row-head { padding: 12px 0 4px; color: var(--bv-muted); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.breakdown .row-head:first-child { padding-top: 0; }
+.breakdown .row.item { align-items: flex-start; padding: 5px 0; }
+.breakdown .row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.breakdown .row-name { color: var(--bv-ink); font-weight: 500; }
+.breakdown .row-calc { color: var(--bv-muted); font-size: 11.5px; }
+.breakdown .row-amt { font-weight: 600; white-space: nowrap; }
 .summary-meta { margin: 10px 0 0; font-size: 12.5px; }
-.summary-meta div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #e0d4c3; }
-.summary-total { display: flex; justify-content: space-between; margin-top: 10px; font-size: 13.5px; }
+.summary-meta div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 6px 0; border-bottom: 1px dashed #e0d4c3; }
+.summary-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e0d4c3; font-size: 14px; font-weight: 600; }
 .summary-total strong { color: var(--bv-brown); font-size: 18px; }
 .summary-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.summary-split div { padding: 8px 10px; border-radius: 10px; background: #efebe6; font-size: 12px; }
+.summary-split div { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 10px; background: #efebe6; font-size: 12px; }
 
-/* Review Box & Clean Booking Policies */
 .review-box { margin-bottom: 18px; border: 1px solid var(--bv-line); border-radius: 16px; background: var(--bv-card); padding: 14px 18px; }
 .review-box div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid #f0e8dc; font-size: 13.5px; }
 .review-box div:last-child { border-bottom: 0; }
@@ -738,6 +770,28 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 .policy-box li strong { color: var(--bv-ink); font-weight: 600; }
 .terms-check-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; background: var(--bv-sand-soft); border: 1px solid var(--bv-line); font-size: 13.5px; font-weight: 500; color: var(--bv-ink); cursor: pointer; }
 .terms-check-row input { width: 17px; height: 17px; accent-color: var(--bv-green); cursor: pointer; }
+
+.choice-card .choice-facts .fact.price { white-space: nowrap; line-height: 1.1; }
+.choice-card .choice-facts .fact.price small { margin-left: 3px; font-family: var(--bv-font-body); font-size: 11.5px; font-weight: 400; letter-spacing: .02em; opacity: .85; }
+.variant-wrap { grid-column: 1 / -1; order: 3; display: block; margin: 0 0 6px; }
+.variant-label { display: block; margin-bottom: 7px; color: rgba(247, 239, 228, .78); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
+.variant-pills { display: flex; gap: 8px; }
+.variant-pill { flex: 1; height: 32px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, .45); border-radius: var(--bv-radius-pill); background: rgba(26, 16, 10, .48); color: #fff; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.variant-pill.active { border-color: #fff; background: #fff; color: var(--bv-brown-dark); }
+.summary-split span { color: var(--bv-muted); font-size: 11.5px; }
+.summary-split strong { color: var(--bv-brown); font-size: 15px; }
+.summary-meta dt { color: var(--bv-muted); }
+.summary-meta dd { margin: 0; font-weight: 600; text-align: right; }
+.pay-where strong { text-align: right; }
+.prov-info dl { margin: 0; }
+.prov-info dt { color: var(--bv-muted); }
+.pay-amounts span { margin-bottom: 4px; }
+.pay-option small { display: block; margin-top: 2px; color: var(--bv-muted); line-height: 1.4; }
+@media (max-width: 700px) {
+    .stepper { flex-wrap: nowrap; justify-content: flex-start; gap: 0; overflow-x: auto; scrollbar-width: none; }
+    .stepper li { flex-shrink: 0; }
+    .booking-head h2 { font-size: 28px; }
+}
 </style>
 </head>
 
@@ -777,8 +831,9 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
     <input type="hidden" name="service_id" id="service_id" value="">
     <input type="hidden" name="guests" id="guests" value="1">
     <input type="hidden" name="accommodation_type" id="accommodation_type" value="">
+    <input type="hidden" name="package_id" id="package_id" value="">
+    <input type="hidden" name="package_guests" id="package_guests" value="">
 
-    <!-- STEP 1: SPA SERVICES FIRST, THEN ACCOMMODATION -->
     <div class="step-panel active" data-step="1">
         <div class="step-head"><h3>Choose Spa Services</h3></div>
 
@@ -837,29 +892,36 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
                     $pkgType = strtolower(trim((string)($p['room_type'] ?? 'all')));
                     if ($pkgType === 'couple') $pkgType = 'couples';
                     $pkgBadge = $pkgType === 'single' ? 'Single Room' : ($pkgType === 'couples' ? 'Couple Room' : 'Family Lounge');
+                    $vars = $packageVariants[(int)$p['id']];
+                    $firstVar = $vars[0];
+                    $guestNote = count($vars) === 1 ? ($firstVar['guests'] === 1 ? '1 guest' : 'For ' . $firstVar['guests'] . ' guests') : '';
                 ?>
                 <div class="choice-card treatment-card package-card"
                      data-key="<?= $key ?>" data-type="package" data-category="package"
                      data-id="<?= (int)$p['id'] ?>" data-room-type="<?= e($pkgType) ?>"
-                     data-name="<?= e($p['name']) ?>" data-price="<?= e((string)$p['price']) ?>"
-                     data-duration="<?= (int)$p['duration_minutes'] ?>">
+                     data-name="<?= e($p['name']) ?>" data-duration="<?= (int)$p['duration_minutes'] ?>"
+                     data-variants="<?= e(json_encode($vars, JSON_UNESCAPED_UNICODE)) ?>" data-variant="<?= (int)$firstVar['guests'] ?>">
                     <span class="choice-thumb">
                         <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($p['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph">❀</span><?php endif; ?>
                     </span>
                     <span class="choice-body">
                         <strong class="choice-name"><?= e($p['name']) ?></strong>
                         <span class="choice-desc"><?= e($p['description'] ?? '') ?></span>
+                        <?php if (count($vars) > 1): ?>
+                        <span class="variant-wrap">
+                            <span class="variant-label">Number of guests</span>
+                            <span class="variant-pills" role="group" aria-label="Number of guests">
+                                <?php foreach ($vars as $v): ?>
+                                <button type="button" class="variant-pill js-variant" data-guests="<?= (int)$v['guests'] ?>"><?= (int)$v['guests'] ?> guests</button>
+                                <?php endforeach; ?>
+                            </span>
+                        </span>
+                        <?php endif; ?>
                         <span class="choice-facts">
-                            <span class="fact"><?= e($pkgBadge) ?> · ◷ <?= (int)$p['duration_minutes'] ?> mins</span>
-                            <span class="fact price">₱<?= number_format((float)$p['price'], 2) ?></span>
+                            <span class="fact"><?= e($pkgBadge) ?><?= $guestNote ? ' · ' . e($guestNote) : '' ?> · ◷ <?= (int)$p['duration_minutes'] ?> mins</span>
+                            <span class="fact price js-pkg-price">₱<?= number_format((float)$firstVar['price'], 2) ?></span>
                         </span>
                         <button type="button" class="choice-btn js-toggle-item"><span class="off">+ Add</span><span class="on">✓ Added</span></button>
-                        <div class="guest-assign-wrap js-guest-bar" hidden>
-                            <button type="button" class="guest-dd-trigger js-guest-dd-trigger" aria-expanded="false">
-                                <span>For guest: <strong class="js-guest-dd-label is-empty">Select guests</strong></span><span>▾</span>
-                            </button>
-                            <div class="guest-dd-menu js-guest-dd-menu" hidden></div>
-                        </div>
                     </span>
                 </div>
                 <?php endforeach; ?>
@@ -893,7 +955,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         </div>
         <?php endif; ?>
 
-        <!-- Accommodation comes after the services -->
         <div class="step-head is-second">
             <h3>Choose Accommodation</h3>
             <div class="selected-room-pill" id="selectedRoomPill" hidden>
@@ -906,7 +967,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
             <?php foreach ($accommodations as $acc):
                 $img = $acc['id'] > 0 ? item_image($acc, 'rooms') : '';
                 $priceLabel = $acc['price'] > 0 ? '₱' . number_format($acc['price'], 2) . ' / hour' : 'Free / Included';
-                // The Open Treatment Area is saved with no room_id (same as before); private rooms use their real id.
+                $priceHtml  = $acc['price'] > 0 ? e('₱' . number_format($acc['price'], 2)) . '<small> / hour</small>' : 'Free / Included';
                 $valAttr = $acc['cat'] === 'open' ? '' : (string)$acc['id'];
             ?>
             <label class="choice-card room-card"
@@ -927,7 +988,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
                     <span class="choice-desc"><?= e($acc['description']) ?></span>
                     <span class="choice-facts">
                         <span class="fact"><?= e($acc['badge']) ?></span>
-                        <span class="fact price"><?= e($priceLabel) ?></span>
+                        <span class="fact price"><?= $priceHtml ?></span>
                     </span>
                     <span class="choice-btn"><span class="off">Select</span><span class="on">✓ Selected</span></span>
                 </span>
@@ -938,7 +999,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         <small class="field-notice" id="pkgNotice"></small>
     </div>
 
-    <!-- STEP 2: DATE & TIME -->
     <div class="step-panel" data-step="2">
         <div class="step-head"><h3>Choose a date &amp; time</h3></div>
         <input type="hidden" name="appointment_date" id="appointment_date">
@@ -968,7 +1028,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         <small class="field-error" id="timeError"></small>
     </div>
 
-    <!-- STEP 3: YOUR DETAILS -->
     <div class="step-panel" data-step="3">
         <div class="compact-step-wrap">
             <div class="step-head"><h3>Your details</h3></div>
@@ -981,7 +1040,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         </div>
     </div>
 
-    <!-- STEP 4: PAYMENT -->
     <div class="step-panel" data-step="4">
         <div class="compact-step-wrap">
             <div class="step-head"><h3>Payment</h3></div>
@@ -1027,7 +1085,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
                     <div class="pay-where">
                         <div><span>Location</span><strong><?= e($spaInfo['address']) ?></strong></div>
                         <div><span>Hours</span><strong><?= e($spaInfo['hours']) ?></strong></div>
-                        <div><span>Contact</span><strong><?= e($spaInfo['phone']) ?></strong></div>
+                        <?php if (stripos($spaInfo['phone'], 'X') === false): ?><div><span>Contact</span><strong><?= e($spaInfo['phone']) ?></strong></div><?php endif; ?>
                     </div>
                 </div>
 
@@ -1078,7 +1136,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         </div>
     </div>
 
-    <!-- STEP 5: CONFIRMATION -->
     <div class="step-panel" data-step="5">
         <div class="compact-step-wrap">
             <div class="step-head"><h3>Confirm your request</h3></div>
@@ -1098,7 +1155,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
         <button type="submit" class="bv-btn bv-btn--primary" id="submitBtn" style="display:none;">Submit →</button>
     </div>
 
-    <!-- Floating Draggable Summary -->
     <aside class="summary-card" id="summaryCard">
         <div class="summary-head" id="summaryHandle">
             <span style="color:#8a7a6b;">⋮⋮</span>
@@ -1119,7 +1175,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
                 <div><dt>Time</dt><dd id="sumTime">—</dd></div>
                 <div><dt>Payment</dt><dd id="sumPayment">—</dd></div>
             </dl>
-            <div class="summary-total"><span>Estimated total</span><strong id="totalPrice">₱0.00</strong></div>
+            <div class="summary-total"><span>Total</span><strong id="totalPrice">₱0.00</strong></div>
             <div class="summary-split">
                 <div><span>Pay now</span><strong id="sumDue">₱0.00</strong></div>
                 <div><span>Pay at the store</span><strong id="sumBalance">₱0.00</strong></div>
@@ -1130,7 +1186,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 </section>
 </main>
 
-<!-- Slide-Over Drawer for Accommodation Details & Guests -->
 <div class="room-drawer-backdrop" id="roomDrawerBackdrop"></div>
 <aside class="room-drawer" id="roomDrawer">
     <div>
@@ -1139,7 +1194,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
                 <span class="room-drawer-eyebrow">✦ Selected Accommodation</span>
                 <h4 class="room-drawer-title" id="drawerRoomName">Open Treatment Area</h4>
                 <p class="room-drawer-meta" id="drawerRoomMeta">Free / Included</p>
-                <p class="room-drawer-note" id="drawerRoomNote" hidden>Room fee is charged per hour and is computed automatically from your guests' total treatment time.</p>
+                <p class="room-drawer-note" id="drawerRoomNote" hidden>The room is charged per hour of your visit. The exact amount is shown in your booking summary.</p>
             </div>
             <button type="button" class="room-drawer-close" id="closeRoomDrawerBtn">×</button>
         </div>
@@ -1160,7 +1215,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { gr
 </aside>
 
 <script>
-/* Keep the sidebar stuck right under the sticky header (measures the real header height). */
+
 (function () {
     const header = document.querySelector('.site-header');
     const setH = () => document.documentElement.style.setProperty('--hdr-h', (header ? header.offsetHeight : 0) + 'px');
@@ -1181,7 +1236,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     const formatPeso = n => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const normTime = t => { const m = String(t || '').trim().match(/^(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
-    // 90 -> "1 hr 30 mins", 120 -> "2 hours", 45 -> "45 mins"
     const fmtMins = m => {
         const h = Math.floor(m / 60), r = m % 60;
         if (h === 0) return `${r} mins`;
@@ -1195,6 +1249,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
 
     let currentStep = 1, currentTotal = 0, currentRoomFee = 0, currentStayMins = 0, currentRoomRate = 0;
     const guestPicks = { 1: new Set() }, activeCards = new Set();
+    let pkgState = { key: '', guests: 0 }, currentPkg = null;
 
     document.querySelectorAll('.treatment-card[data-preselect="1"]').forEach(c => { activeCards.add(c.dataset.key); guestPicks[1].add(c.dataset.key); });
 
@@ -1210,7 +1265,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     ['closeRoomDrawerBtn', 'confirmRoomDrawerBtn', 'roomDrawerBackdrop'].forEach(id => byId(id).addEventListener('click', closeDrawer));
     byId('reopenRoomDrawerBtn').addEventListener('click', openDrawer);
 
-    /* ---------- Accommodation Selection ---------- */
     function handleAccommodationChange(preferredGuests = null, showDrawer = false) {
         const selected = getSelectedRoomCard();
         document.querySelectorAll('.room-card').forEach(c => c.classList.toggle('selected', c === selected));
@@ -1224,13 +1278,21 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
 
         byId('roomError').textContent = '';
         const min = +selected.dataset.min || 1, max = +selected.dataset.max || 1, cat = selected.dataset.category;
+        filterPackagesByAccommodation(cat);
+        const pkgLock = pkgState.key ? pkgState.guests : 0;
+
         byId('accommodation_type').value = cat;
         byId('drawerRoomName').textContent = selected.dataset.name;
         byId('drawerRoomMeta').textContent = selected.dataset.priceLabel;
         byId('drawerRoomNote').hidden = !(+selected.dataset.price > 0);
         byId('drawerRoomDesc').textContent = selected.dataset.desc;
 
-        if (min === max) {
+        if (pkgLock) {
+            byId('guestFixedDisplay').hidden = false;
+            familySelect.hidden = true;
+            byId('guestFixedText').textContent = pkgLock === 1 ? '1 guest' : `${pkgLock} guests`;
+            guestsInput.value = String(pkgLock);
+        } else if (min === max) {
             byId('guestFixedDisplay').hidden = false;
             familySelect.hidden = true;
             byId('guestFixedText').textContent = min === 1 ? '1 guest' : `${min} guests`;
@@ -1255,45 +1317,42 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         try { am = JSON.parse(selected.dataset.amenities || '[]'); } catch (e) {}
         byId('roomAmenitiesList').innerHTML = am.map(a => `<li><span>${escapeHtml(a)}</span></li>`).join('');
 
-        filterPackagesByAccommodation(cat);
         if (showDrawer) openDrawer();
     }
 
     function filterPackagesByAccommodation(cat) {
-        const tabPackages = byId('tabPackages');
-        const notice = byId('pkgNotice');
-        let removed = 0;
+        const tabPackages = byId('tabPackages'), notice = byId('pkgNotice'), cards = document.querySelectorAll('.package-card');
+        let removed = false;
         notice.textContent = '';
 
-        if (cat === 'open') {
-            tabPackages.hidden = true;
-            if (tabPackages.classList.contains('active')) {
-                document.querySelector('.choice-tab[data-panel="panel_massage"]').click();
-            }
-            document.querySelectorAll('.package-card').forEach(pkg => {
-                pkg.hidden = true;
-                if (activeCards.has(pkg.dataset.key)) removed++;
-                activeCards.delete(pkg.dataset.key);
-                Object.values(guestPicks).forEach(set => set.delete(pkg.dataset.key));
-            });
-        } else {
-            tabPackages.hidden = false;
-            document.querySelectorAll('.package-card').forEach(pkg => {
-                const allowed = (cat === 'all' || pkg.dataset.roomType === cat);
-                pkg.hidden = !allowed;
-                if (!allowed) {
-                    if (activeCards.has(pkg.dataset.key)) removed++;
-                    activeCards.delete(pkg.dataset.key);
-                    Object.values(guestPicks).forEach(set => set.delete(pkg.dataset.key));
-                }
-            });
+        cards.forEach(pkg => {
+            const hasRoom = !!document.querySelector(`.room-card[data-category="${pkg.dataset.roomType}"]`);
+            const allowed = hasRoom && cat !== 'open' && (cat === 'all' || pkg.dataset.roomType === cat);
+            pkg.hidden = !allowed;
+            if (!allowed && pkgState.key === pkg.dataset.key) { pkgState = { key: '', guests: 0 }; removed = true; }
+        });
+
+        tabPackages.hidden = !Array.from(cards).some(c => !c.hidden);
+        if (tabPackages.hidden && tabPackages.classList.contains('active')) {
+            document.querySelector('.choice-tab[data-panel="panel_massage"]').click();
         }
-        if (removed > 0) {
-            notice.textContent = removed === 1
-                ? 'A selected package was removed because it does not fit this accommodation.'
-                : `${removed} selected packages were removed because they do not fit this accommodation.`;
-        }
+        if (removed) notice.textContent = 'Your package was removed because it is not offered for this accommodation.';
         refreshSliders();
+    }
+
+    function reloadSlots() {
+        if (dateInput.value) loadSlotsForDate(dateInput.value, document.querySelector('input[name="appointment_time"]:checked')?.value || '');
+    }
+
+    function choosePackage(card, guests) {
+        pkgState = { key: card.dataset.key, guests: guests };
+        const rt = card.dataset.roomType, cur = getSelectedRoomCard();
+        if (!cur || cur.dataset.category !== rt) {
+            const radio = document.querySelector(`.room-card[data-category="${rt}"] input[type="radio"]`);
+            if (radio) radio.checked = true;
+        }
+        handleAccommodationChange(guests, false);
+        reloadSlots();
     }
 
     document.querySelectorAll('.room-card').forEach(card => {
@@ -1301,7 +1360,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         radio.addEventListener('change', () => {
             handleAccommodationChange(null, true);
             updateSummary();
-            if (dateInput.value) loadSlotsForDate(dateInput.value, document.querySelector('input[name="appointment_time"]:checked')?.value || '');
+            reloadSlots();
         });
         card.addEventListener('click', e => { if (radio.checked && e.target !== radio) openDrawer(); });
     });
@@ -1312,7 +1371,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         updateSummary();
     });
 
-    /* ---------- Services & Per-Guest Assignment ---------- */
     function getAssignedGuests(key) {
         const gCount = +guestsInput.value || 1, list = [];
         for (let g = 1; g <= gCount; g++) if (guestPicks[g]?.has(key)) list.push(g);
@@ -1324,12 +1382,29 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         document.querySelectorAll('.choice-card').forEach(c => c.classList.remove('is-dd-open'));
     }
 
+    function syncPackageCards() {
+        const gCount = +guestsInput.value || 1, room = getSelectedRoomCard();
+        document.querySelectorAll('.package-card').forEach(card => {
+            const variants = JSON.parse(card.dataset.variants || '[]');
+            const isSel = pkgState.key === card.dataset.key;
+            let g = +card.dataset.variant || (variants[0] ? variants[0].guests : 1);
+            if (isSel) g = pkgState.guests;
+            else if (room && room.dataset.category === card.dataset.roomType && variants.some(v => v.guests === gCount)) g = gCount;
+            if (!variants.some(v => v.guests === g)) g = variants[0] ? variants[0].guests : 1;
+            card.dataset.variant = String(g);
+            const v = variants.find(v => v.guests === g);
+            card.querySelector('.js-pkg-price').textContent = formatPeso(v ? +v.price : 0);
+            card.querySelectorAll('.js-variant').forEach(b => b.classList.toggle('active', +b.dataset.guests === g));
+            card.classList.toggle('selected', isSel);
+        });
+    }
+
     function syncTreatmentCardsUI() {
         const gCount = +guestsInput.value || 1;
         ensureGuestSets(gCount);
         byId('applyAllBar').hidden = gCount <= 1;
 
-        document.querySelectorAll('.treatment-card').forEach(card => {
+        document.querySelectorAll('.treatment-card:not(.package-card)').forEach(card => {
             const key = card.dataset.key, assigned = getAssignedGuests(key);
             if (assigned.length > 0) activeCards.add(key);
             if (gCount === 1 && activeCards.has(key)) guestPicks[1].add(key);
@@ -1353,7 +1428,9 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             }
         });
 
-        const counts = { massage: 0, body: 0, facial: 0, nail: 0, hair: 0, package: 0 };
+        syncPackageCards();
+
+        const counts = { massage: 0, body: 0, facial: 0, nail: 0, hair: 0, package: pkgState.key ? 1 : 0 };
         Object.values(guestPicks).forEach(set => set.forEach(k => {
             const cat = document.querySelector(`.treatment-card[data-key="${k}"]`)?.dataset.category;
             if (cat && counts[cat] !== undefined) counts[cat]++;
@@ -1364,7 +1441,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         });
     }
 
-    document.querySelectorAll('.treatment-card').forEach(card => {
+    document.querySelectorAll('.treatment-card:not(.package-card)').forEach(card => {
         const key = card.dataset.key, ddTrigger = card.querySelector('.js-guest-dd-trigger'), ddMenu = card.querySelector('.js-guest-dd-menu');
         card.querySelector('.js-toggle-item').addEventListener('click', e => {
             e.preventDefault();
@@ -1411,6 +1488,25 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         });
     });
 
+    document.querySelectorAll('.package-card').forEach(card => {
+        card.querySelector('.js-toggle-item').addEventListener('click', e => {
+            e.preventDefault();
+            if (pkgState.key === card.dataset.key) {
+                pkgState = { key: '', guests: 0 };
+                handleAccommodationChange(+guestsInput.value || null, false);
+            } else {
+                choosePackage(card, +card.dataset.variant);
+            }
+            updateSummary();
+        });
+        card.querySelectorAll('.js-variant').forEach(btn => btn.addEventListener('click', e => {
+            e.preventDefault(); e.stopPropagation();
+            card.dataset.variant = btn.dataset.guests;
+            if (pkgState.key === card.dataset.key) choosePackage(card, +btn.dataset.guests);
+            updateSummary();
+        }));
+    });
+
     document.addEventListener('click', e => { if (!e.target.closest('.guest-assign-wrap')) closeAllGuestMenus(); });
     byId('applyAllBtn').addEventListener('click', () => {
         const gCount = +guestsInput.value || 1;
@@ -1419,7 +1515,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         updateSummary();
     });
 
-    /* ---------- Add-ons (- / + Quantity Stepper) ---------- */
     const addonTrigger = byId('addonTrigger'), addonMenu = byId('addonMenu');
     if (addonTrigger && addonMenu) {
         addonTrigger.addEventListener('click', () => { addonMenu.hidden = !addonMenu.hidden; });
@@ -1456,7 +1551,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             .filter(a => a.qty > 0);
     }
 
-    /* ---------- Summary & Hidden Inputs ---------- */
     function updateSummary() {
         const gCount = +guestsInput.value || 1;
         syncTreatmentCardsUI();
@@ -1464,26 +1558,39 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         const hiddenBox = byId('hiddenGuestInputs');
         hiddenBox.innerHTML = '';
         let firstServiceId = '';
-
+        const addHidden = (g, key) => {
+            const inp = document.createElement('input');
+            inp.type = 'hidden'; inp.name = `guest_items[${g}][]`; inp.value = key;
+            hiddenBox.appendChild(inp);
+        };
         for (let g = 1; g <= gCount; g++) {
             (guestPicks[g] || []).forEach(key => {
-                const inp = document.createElement('input');
-                inp.type = 'hidden'; inp.name = `guest_items[${g}][]`; inp.value = key;
-                hiddenBox.appendChild(inp);
+                addHidden(g, key);
                 if (!firstServiceId && key.startsWith('service:')) firstServiceId = key.split(':')[1];
             });
+            if (pkgState.key) addHidden(g, pkgState.key);
         }
         byId('service_id').value = firstServiceId;
+        byId('package_id').value = pkgState.key ? pkgState.key.split(':')[1] : '';
+        byId('package_guests').value = pkgState.key ? String(pkgState.guests) : '';
 
-        let total = 0, rowsHtml = '', serviceCount = 0;
         const room = getSelectedRoomCard();
         byId('sumRoom').textContent = room ? room.dataset.name : '—';
 
-        // Room fee = hourly rate x stay length. Guests are treated at the same time,
-        // so the stay length is the longest total treatment time of any one guest.
+        currentPkg = null;
+        let pkgMins = 0;
+        if (pkgState.key) {
+            const pc = document.querySelector(`.package-card[data-key="${pkgState.key}"]`);
+            const pv = pc ? JSON.parse(pc.dataset.variants || '[]').find(v => v.guests === pkgState.guests) : null;
+            if (pc && pv) {
+                pkgMins = +pc.dataset.duration || 0;
+                currentPkg = { name: pc.dataset.name, guests: pkgState.guests, price: +pv.price };
+            }
+        }
+
         let stayMins = 0;
         for (let g = 1; g <= gCount; g++) {
-            let mins = 0;
+            let mins = pkgMins;
             (guestPicks[g] || []).forEach(k => {
                 const c = document.querySelector(`.treatment-card[data-key="${k}"]`);
                 if (c) mins += (+c.dataset.duration || 0);
@@ -1494,21 +1601,34 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         const roomFee = (roomRate > 0 && stayMins > 0) ? Math.round(roomRate * stayMins / 60 * 100) / 100 : 0;
         currentRoomFee = roomFee; currentStayMins = stayMins; currentRoomRate = roomRate;
 
-        if (room && roomFee > 0) {
-            total += roomFee;
-            rowsHtml += `<div class="row"><span>${escapeHtml(room.dataset.name)} (${fmtMins(stayMins)} × ${formatPeso(roomRate)}/hr)</span><span>${formatPeso(roomFee)}</span></div>`;
+        const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+        const head = t => `<div class="row-head">${t}</div>`;
+        const line = (name, calc, amt) => `<div class="row item"><div class="row-main"><span class="row-name">${escapeHtml(name)}</span>${calc ? `<small class="row-calc">${escapeHtml(calc)}</small>` : ''}</div><span class="row-amt">${amt}</span></div>`;
+
+        let total = 0, rowsHtml = '', serviceCount = 0, svcRows = '';
+
+        if (currentPkg) {
+            total += currentPkg.price;
+            rowsHtml += head('Package') + line(currentPkg.name, plural(currentPkg.guests, 'guest'), formatPeso(currentPkg.price));
         }
 
-        for (let g = 1; g <= gCount; g++) {
-            const picks = Array.from(guestPicks[g] || []);
-            if (!picks.length) continue;
-            rowsHtml += `<div class="row"><strong>Guest ${g}</strong><span></span></div>`;
-            picks.forEach(key => {
-                const c = document.querySelector(`.treatment-card[data-key="${key}"]`);
-                if (!c) return;
-                total += +c.dataset.price; serviceCount++;
-                rowsHtml += `<div class="row sub"><span>${escapeHtml(c.dataset.name)}</span><span>${formatPeso(+c.dataset.price)}</span></div>`;
-            });
+        document.querySelectorAll('.treatment-card:not(.package-card)').forEach(c => {
+            const assigned = getAssignedGuests(c.dataset.key);
+            if (!assigned.length) return;
+            const price = +c.dataset.price, amt = price * assigned.length;
+            total += amt; serviceCount += assigned.length;
+            let calc = '';
+            if (gCount > 1) {
+                calc = `${formatPeso(price)} × ${plural(assigned.length, 'guest')}`;
+                if (assigned.length < gCount) calc += ` (${assigned.map(g => 'Guest ' + g).join(', ')})`;
+            }
+            svcRows += line(c.dataset.name, calc, formatPeso(amt));
+        });
+        if (svcRows) rowsHtml += head('Spa services') + svcRows;
+
+        if (room && (currentPkg || svcRows) && (roomFee > 0 || roomRate === 0)) {
+            total += roomFee;
+            rowsHtml += head('Accommodation') + line(room.dataset.name, roomRate > 0 ? `${formatPeso(roomRate)} per hour × ${fmtMins(stayMins)}` : '', roomFee > 0 ? formatPeso(roomFee) : 'Free');
         }
 
         const addons = getSelectedAddons();
@@ -1517,25 +1637,27 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             byId('addonTriggerText').textContent = totalAddonQty ? `Select add-ons (${totalAddonQty} selected)` : 'Select add-ons (0 selected)';
             addonTrigger.classList.toggle('has-items', totalAddonQty > 0);
         }
-        addons.forEach(a => {
-            const lineTotal = a.price * a.qty;
-            total += lineTotal;
-            rowsHtml += `<div class="row"><span>+ ${escapeHtml(a.name)}${a.qty > 1 ? ` × ${a.qty}` : ''}</span><span>${formatPeso(lineTotal)}</span></div>`;
-        });
+        if (addons.length) {
+            rowsHtml += head('Add-ons');
+            addons.forEach(a => {
+                const lineTotal = a.price * a.qty;
+                total += lineTotal;
+                rowsHtml += line(a.name, a.qty > 1 ? `${formatPeso(a.price)} × ${a.qty}` : '', formatPeso(lineTotal));
+            });
+        }
 
-        const totalItems = serviceCount + totalAddonQty;
+        const totalItems = serviceCount + (currentPkg ? 1 : 0) + totalAddonQty;
         currentTotal = Math.round(total * 100) / 100;
         byId('breakdown').innerHTML = rowsHtml || 'No service selected yet';
-        byId('sumGuests').textContent = room ? `${gCount} guest${gCount > 1 ? 's' : ''}` : '—';
-        byId('summaryCount').textContent = totalItems ? `${totalItems} item(s) · ${gCount} guest(s)` : 'No service yet';
+        byId('sumGuests').textContent = room ? plural(gCount, 'guest') : '—';
+        byId('summaryCount').textContent = totalItems ? `${plural(totalItems, 'item')} · ${plural(gCount, 'guest')}` : 'No service yet';
         byId('totalPrice').textContent = formatPeso(currentTotal);
         byId('summaryHeadTotal').textContent = formatPeso(currentTotal);
-        if (serviceCount > 0) byId('serviceError').textContent = '';
+        if (serviceCount > 0 || currentPkg) byId('serviceError').textContent = '';
 
         updatePayment();
     }
 
-    /* ---------- Calendar & Time Slots ---------- */
     const pad2 = n => String(n).padStart(2, '0');
     const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
     const formatTime = t => { const [h, m] = normTime(t).split(':').map(Number); return `${(h % 12) || 12}:${pad2(m)} ${h >= 12 ? 'PM' : 'AM'}`; };
@@ -1571,10 +1693,8 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             booked = data.booked.map(normTime);
         } catch (e) {
             failed = true;
-            console.error('Could not load time slot availability:', e);
         }
 
-        // A newer request started while this one was loading: ignore this older answer.
         if (reqId !== slotRequestId) return { booked, failed, stale: true };
 
         const hint = byId('timeHint');
@@ -1622,7 +1742,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('sumTime').textContent = t ? formatTime(t.value) : '—'; byId('timeError').textContent = '';
     });
 
-    /* ---------- Payment (Pay at Store vs Downpayment / Full Payment) ---------- */
     const payTrigger = byId('payTrigger'), payOptions = byId('payOptions');
     payTrigger.addEventListener('click', () => { payOptions.hidden = !payOptions.hidden; });
     payOptions.querySelectorAll('.pay-option').forEach(opt => opt.addEventListener('click', () => {
@@ -1698,7 +1817,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         if (referenceInput.value.trim().length >= 4) byId('refError').textContent = '';
     });
 
-    /* ---------- Tabs, Sliders & Summary Toggle ---------- */
     document.querySelectorAll('.choice-tab').forEach(tab => tab.addEventListener('click', () => {
         document.querySelectorAll('.choice-tab').forEach(t => t.classList.toggle('active', t === tab));
         document.querySelectorAll('.choice-panel').forEach(p => p.classList.toggle('active', p.id === tab.dataset.panel));
@@ -1724,7 +1842,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         body.hidden = !open; byId('summaryCard').classList.toggle('is-open', open);
     });
 
-    /* ---------- Real-time Red Input Validation & Enter-to-Next ---------- */
     function validateName() {
         const val = nameInput.value.trim(), words = val.split(/\s+/).filter(Boolean);
         let msg = '';
@@ -1771,12 +1888,11 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         if (step.validate()) step.next.focus();
     });
 
-    /* ---------- Step Navigation & Clickable Stepper ---------- */
     async function isStepValid(step) {
         if (step === 1) {
-            // Services come first on the page, then the accommodation.
             let count = 0;
             for (let g = 1; g <= (+guestsInput.value || 1); g++) count += (guestPicks[g]?.size || 0);
+            if (pkgState.key) count++;
             if (!count) { byId('serviceError').textContent = 'Please select at least one spa service or package.'; return false; }
             if (!getSelectedRoomCard()) { byId('roomError').textContent = 'Please select an accommodation type.'; return false; }
             return true;
@@ -1835,8 +1951,9 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 ['Phone', escapeHtml(phoneInput.value.trim())],
                 ['Accommodation', escapeHtml(byId('sumRoom').textContent)],
                 ['Guests', escapeHtml(byId('sumGuests').textContent)],
-                ['Spa Services', lines.join('<br>') || '—'],
             ];
+            if (currentPkg) rows.push(['Package', escapeHtml(`${currentPkg.name} · ${currentPkg.guests} guests (${formatPeso(currentPkg.price)})`)]);
+            if (lines.length || !currentPkg) rows.push(['Spa Services', lines.join('<br>') || '—']);
             if (currentRoomFee > 0) rows.push(['Room Fee', escapeHtml(`${formatPeso(currentRoomFee)} (${fmtMins(currentStayMins)} × ${formatPeso(currentRoomRate)}/hr)`)]);
             if (addons.length) rows.push(['Add-ons', addons.join('<br>')]);
             rows.push(
@@ -1884,20 +2001,35 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         }
     });
 
-    /* ---------- Restore the form after save_booking.php sends the customer back with an error ---------- */
     async function restoreAfterServerError() {
         const old = config.oldForm;
         if (!old || Array.isArray(old) || !Object.keys(old).length) return;
         const val = k => (old[k] === undefined || old[k] === null) ? '' : String(old[k]);
 
-        // 1) Accommodation + number of guests
+        const oldPicks = (old.guest_items && typeof old.guest_items === 'object') ? old.guest_items : {};
+        let oldPkgKey = val('package_id') ? 'package:' + val('package_id') : '';
+        if (!oldPkgKey) Object.values(oldPicks).forEach(keys => (Array.isArray(keys) ? keys : []).forEach(k => { if (String(k).startsWith('package:')) oldPkgKey = String(k); }));
+        if (oldPkgKey) {
+            const pc = document.querySelector(`.package-card[data-key="${CSS.escape(oldPkgKey)}"]`);
+            if (pc) {
+                let pg = +val('package_guests') || Object.values(oldPicks).filter(keys => Array.isArray(keys) && keys.includes(oldPkgKey)).length;
+                if (JSON.parse(pc.dataset.variants || '[]').some(v => v.guests === pg)) {
+                    pkgState = { key: oldPkgKey, guests: pg };
+                    pc.dataset.variant = String(pg);
+                }
+            }
+        }
+
         const roomRadio = Array.from(document.querySelectorAll('.room-card input[type="radio"]')).find(r => r.value === val('room_id'));
         if (roomRadio) {
             roomRadio.checked = true;
             handleAccommodationChange(+val('guests') || null, false);
         }
+        if (pkgState.key && !getSelectedRoomCard()) {
+            const pc = document.querySelector(`.package-card[data-key="${CSS.escape(pkgState.key)}"]`);
+            if (pc) choosePackage(pc, pkgState.guests);
+        }
 
-        // 2) Treatments / packages for each guest
         Object.keys(guestPicks).forEach(k => delete guestPicks[k]);
         activeCards.clear();
         const gCount = +guestsInput.value || 1;
@@ -1907,6 +2039,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             const n = +g;
             if (!(n >= 1) || n > gCount || !Array.isArray(keys)) return;
             keys.forEach(k => {
+                if (String(k).startsWith('package:')) return;
                 const card = document.querySelector(`.treatment-card[data-key="${CSS.escape(String(k))}"]`);
                 if (!card || card.hidden) return;
                 guestPicks[n].add(String(k));
@@ -1914,7 +2047,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             });
         });
 
-        // 3) Add-ons
         const addons = (old.addon_qty && typeof old.addon_qty === 'object') ? old.addon_qty : {};
         document.querySelectorAll('#addonMenu .addon-item').forEach(item => {
             const input = item.querySelector('.js-addon-qty-input');
@@ -1926,13 +2058,11 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             item.classList.toggle('is-selected', qty > 0);
         });
 
-        // 4) Your details
         nameInput.value = val('customer_name');
         emailInput.value = val('email');
         phoneInput.value = val('phone');
         byId('notes').value = val('notes');
 
-        // 5) Payment (the proof-of-payment file cannot be restored by the browser, so it must be re-uploaded)
         const method = val('payment_method');
         const opt = method ? payOptions.querySelector(`.pay-option[data-value="${method}"]`) : null;
         if (opt) {
@@ -1945,7 +2075,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         }
         updateSummary();
 
-        // 6) Date & time. If the server rejected the date/time itself, the customer must pick it again.
         const dateRejected = config.errorField === 'appointment_date';
         const timeRejected = config.errorField === 'appointment_time';
         const date = val('appointment_date');
@@ -1959,19 +2088,17 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             await loadSlotsForDate(date, timeRejected ? '' : val('appointment_time'));
         }
 
-        // 7) Jump back to the step that had the problem
         goToStep(Math.min(5, Math.max(1, +config.initialStep || 1)));
         if (timeRejected) byId('timeError').textContent = config.errorMessage || '';
         if (dateRejected) byId('dateError').textContent = config.errorMessage || '';
     }
 
     renderCalendar();
+    filterPackagesByAccommodation('all');
     document.querySelectorAll('.choice-list').forEach(createSlider);
     updateSummary();
-    restoreAfterServerError().catch(err => console.error('Could not restore the booking form:', err));
+    restoreAfterServerError().catch(() => {});
 
-    /* Opened from the homepage menu (book.php?category=nail) or from a service link (book.php?service=12):
-       show that category's tab first, so the customer lands right on those services. */
     (function openStartCategory() {
         if (config.errorMessage) return;
         let cat = String(config.startCategory || '');
