@@ -730,6 +730,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .pay-amounts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .pay-amounts.is-single { grid-template-columns: 1fr; }
 .pay-amounts div { padding: 13px 16px; border-radius: 12px; background: var(--bv-sand-soft); }
+.pay-amounts div[hidden] { display: none !important; }
 .pay-amounts span { display: block; font-size: 12px; color: var(--bv-muted); }
 .pay-amounts strong { font-size: 20px; color: var(--bv-brown); }
 .pay-note { margin: 12px 0 0; font-size: 13px; color: var(--bv-muted); }
@@ -780,7 +781,9 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .summary-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e0d4c3; font-size: 14px; font-weight: 600; }
 .summary-total strong { color: var(--bv-brown); font-size: 18px; }
 .summary-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.summary-split.is-single { grid-template-columns: 1fr; }
 .summary-split div { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 10px; background: #efebe6; font-size: 12px; }
+.summary-split div[hidden] { display: none !important; }
 
 .review-box { margin-bottom: 18px; border: 1px solid var(--bv-line); border-radius: 16px; background: var(--bv-card); padding: 14px 18px; }
 .review-box div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid #f0e8dc; font-size: 13.5px; }
@@ -1104,16 +1107,14 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 
                 <div class="pay-amounts" id="payAmountsGrid">
                     <div id="payNowBox"><span>30% Reservation Fee</span><strong class="js-due">₱0.00</strong></div>
-                    <div id="payStoreBox"><span id="payStoreLabel">Pay at the store</span><strong class="js-balance">₱0.00</strong></div>
+                    <div id="payStoreBox"><span id="payStoreLabel">Total amount</span><strong class="js-balance">₱0.00</strong></div>
                 </div>
                 <p class="pay-note" id="payNote"></p>
                 <input type="hidden" name="amount_due" id="amount_due" value="0">
 
                 <div class="pay-detail" data-method="cash" hidden>
                     <div class="pay-where">
-                        <div><span>Location</span><strong><?= e($spaInfo['address']) ?></strong></div>
-                        <div><span>Hours</span><strong><?= e($spaInfo['hours']) ?></strong></div>
-                        <?php if (stripos($spaInfo['phone'], 'X') === false): ?><div><span>Contact</span><strong><?= e($spaInfo['phone']) ?></strong></div><?php endif; ?>
+                        <div><strong style="text-align:left;">Check your email for your booking confirmation.</strong></div>
                     </div>
                 </div>
 
@@ -1204,9 +1205,9 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
                 <div><dt>Payment</dt><dd id="sumPayment">—</dd></div>
             </dl>
             <div class="summary-total"><span>Total</span><strong id="totalPrice">₱0.00</strong></div>
-            <div class="summary-split">
+            <div class="summary-split" id="summarySplit">
                 <div><span>Pay now</span><strong id="sumDue">₱0.00</strong></div>
-                <div><span>Pay at the store</span><strong id="sumBalance">₱0.00</strong></div>
+                <div id="sumBalanceBox"><span id="sumBalanceLabel">Pay at the store</span><strong id="sumBalance">₱0.00</strong></div>
             </div>
         </div>
     </aside>
@@ -1795,20 +1796,23 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         const m = paymentMethodInput.value;
         const plan = paymentPlanInput.value || 'downpayment';
         const online = ['ewallet', 'bank'].includes(m);
+        const isFullOnline = online && plan === 'full';
         const rate = !online ? 0 : (plan === 'full' ? 1.0 : (config.downPaymentRates[m] || 0.30));
         const due = Math.round(currentTotal * rate * 100) / 100;
         const bal = Math.max(currentTotal - due, 0);
         const prov = Array.from(document.querySelectorAll('.prov-row input')).find(r => r.checked && r.dataset.method === m);
+        const confirmMsg = 'Check your email for your booking confirmation.';
 
         byId('payModeGroup').hidden = !online;
         byId('payNowBox').hidden = !online;
-        byId('payAmountsGrid').classList.toggle('is-single', !online);
+        byId('payStoreBox').hidden = isFullOnline;
+        byId('payAmountsGrid').classList.toggle('is-single', !online || isFullOnline);
 
         if (online) {
             byId('payNowBox').querySelector('span').textContent = plan === 'full' ? 'Full Payment (100%)' : '30% Reservation Fee';
             byId('payStoreLabel').textContent = 'Remaining balance at store';
         } else {
-            byId('payStoreLabel').textContent = 'Pay at the store';
+            byId('payStoreLabel').textContent = 'Total amount';
         }
 
         document.querySelectorAll('.js-due').forEach(el => el.textContent = formatPeso(due));
@@ -1818,13 +1822,17 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('amount_due').value = due.toFixed(2);
         paymentProviderInput.value = prov ? prov.value : '';
 
+        // Summary card: no "pay at the store" box when the booking is paid in full online
+        byId('sumBalanceBox').hidden = isFullOnline;
+        byId('summarySplit').classList.toggle('is-single', isFullOnline);
+
         const methodLabel = m ? payOptions.querySelector(`[data-value="${m}"]`).dataset.label : '';
         const planLabel = online ? (plan === 'full' ? 'Full Payment' : 'Downpayment') : '';
         byId('sumPayment').textContent = m ? [methodLabel, planLabel, prov ? prov.dataset.name : ''].filter(Boolean).join(' · ') : '—';
 
         byId('payNote').textContent = m === 'cash'
-            ? `Pay ${formatPeso(bal)} upon arrival at the spa.`
-            : (online ? (plan === 'full' ? `Send full amount of ${formatPeso(due)} and upload your receipt.` : `Send ${formatPeso(due)} (30% reservation fee) now; remaining ${formatPeso(bal)} payable at the store.`) : '');
+            ? confirmMsg
+            : (online ? (plan === 'full' ? `Send full amount of ${formatPeso(due)} and upload your receipt. ${confirmMsg}` : `Send ${formatPeso(due)} (30% reservation fee) now; remaining ${formatPeso(bal)} payable at the store.`) : '');
 
         byId('payBox').hidden = !m;
         document.querySelectorAll('.pay-detail').forEach(d => d.hidden = d.dataset.method !== m);
@@ -1869,6 +1877,44 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         const body = byId('summaryBody'), open = body.hidden;
         body.hidden = !open; byId('summaryCard').classList.toggle('is-open', open);
     });
+
+    // Booking Summary: drag the header to move the card anywhere on screen
+    (function enableSummaryDrag() {
+        const card = byId('summaryCard'), handle = byId('summaryHandle');
+        if (!card || !handle) return;
+        let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
+        handle.style.touchAction = 'none';
+
+        const clamp = () => {
+            if (!card.style.left) return; // never moved: keep default bottom-right position
+            const maxLeft = Math.max(0, window.innerWidth - card.offsetWidth);
+            const maxTop  = Math.max(0, window.innerHeight - card.offsetHeight);
+            card.style.left = Math.min(Math.max(0, parseFloat(card.style.left) || 0), maxLeft) + 'px';
+            card.style.top  = Math.min(Math.max(0, parseFloat(card.style.top) || 0), maxTop) + 'px';
+        };
+
+        handle.addEventListener('pointerdown', e => {
+            if (e.target.closest('.summary-toggle')) return;
+            const r = card.getBoundingClientRect();
+            dragging = true;
+            startX = e.clientX; startY = e.clientY; startLeft = r.left; startTop = r.top;
+            card.style.left = r.left + 'px'; card.style.top = r.top + 'px';
+            card.style.right = 'auto'; card.style.bottom = 'auto';
+            handle.setPointerCapture(e.pointerId);
+            handle.style.cursor = 'grabbing';
+        });
+        handle.addEventListener('pointermove', e => {
+            if (!dragging) return;
+            card.style.left = (startLeft + e.clientX - startX) + 'px';
+            card.style.top  = (startTop + e.clientY - startY) + 'px';
+            clamp();
+        });
+        const stop = () => { dragging = false; handle.style.cursor = 'grab'; };
+        handle.addEventListener('pointerup', stop);
+        handle.addEventListener('pointercancel', stop);
+        byId('summaryToggle').addEventListener('click', () => setTimeout(clamp, 0));
+        window.addEventListener('resize', clamp);
+    })();
 
     function validateName() {
         const val = nameInput.value.trim(), words = val.split(/\s+/).filter(Boolean);
@@ -1973,6 +2019,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             }
             const addons = getSelectedAddons().map(a => `+ ${escapeHtml(a.name)}${a.qty > 1 ? ` × ${a.qty}` : ''} (${formatPeso(a.price * a.qty)})`);
             const isCash = paymentMethodInput.value === 'cash';
+            const isFullOnline = !isCash && paymentPlanInput.value === 'full';
             const rows = [
                 ['Name', escapeHtml(nameInput.value.trim())],
                 ['Email', escapeHtml(emailInput.value.trim())],
@@ -1990,7 +2037,8 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 ['Total', escapeHtml(byId('totalPrice').textContent)]
             );
             if (!isCash) rows.push(['Pay Now', escapeHtml(byId('sumDue').textContent)]);
-            rows.push(['Pay at Store', escapeHtml(byId('sumBalance').textContent)]);
+            if (!isFullOnline) rows.push(['Pay at Store', escapeHtml(byId('sumBalance').textContent)]);
+            if (isCash || isFullOnline) rows.push(['Next Step', 'Check your email for your booking confirmation.']);
             byId('reviewBox').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
         }
         byId('stepper').scrollIntoView({ behavior: 'smooth', block: 'start' });
