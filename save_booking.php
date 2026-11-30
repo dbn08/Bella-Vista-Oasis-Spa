@@ -18,6 +18,16 @@ function fail_booking(string $msg, int $step = 1, string $field = ''): void
     exit;
 }
 
+function bv_room_cat(array $r): string
+{
+    $n = strtolower((string)($r['name'] ?? ''));
+    if (str_contains($n, 'single')) return 'single';
+    if (str_contains($n, 'couple')) return 'couples';
+    if (str_contains($n, 'family')) return 'family';
+    $max = (int)($r['max_guests'] ?? 1);
+    return $max <= 1 ? 'single' : ($max === 2 ? 'couples' : 'family');
+}
+
 const SLOTS_ALLOWED = BV_SLOTS;
 const MAX_GUESTS    = 6;
 const DOWN_RATE     = 0.30;
@@ -114,11 +124,52 @@ $packagesById = [];
 if ($packageIds) {
     try {
         $in = implode(',', array_fill(0, count($packageIds), '?'));
-        $st =$pdo->prepare("SELECT id, name, price, duration_minutes FROM packages WHERE id IN ($in) AND active = 1");
+        $st =$pdo->prepare("SELECT * FROM packages WHERE id IN ($in) AND active = 1");
         $st->execute(array_values($packageIds));
         foreach ($st->fetchAll() as $r) {$packagesById[(int)$r['id']] =$r;
         }
     } catch (Throwable $e) {}
+}
+
+// A package covers the whole party and is priced by party size (package_variants), charged once.
+$pkgChosen = null;
+$pkgPrice  = 0.0;
+if ($packageIds) {
+    if (count($packageIds) > 1) {
+        fail_booking('Please choose only one package per booking.', 1, 'service_id');
+    }
+    $pkgId     = (int)reset($packageIds);
+    $pkgChosen = $packagesById[$pkgId] ?? null;
+    if (!$pkgChosen) {
+        fail_booking('One of your selected services is no longer available.', 1, 'service_id');
+    }
+    if (!$room) {
+        fail_booking('Packages are only available in a private room.', 1, 'room_id');
+    }
+    $pkgType = strtolower(trim((string)($pkgChosen['room_type'] ?? 'all')));
+    if ($pkgType === 'couple') $pkgType = 'couples';
+    if ($pkgType !== 'all' && $pkgType !== bv_room_cat($room)) {
+        fail_booking('That package is not available in the selected room.', 1, 'room_id');
+    }
+    if (isset($_POST['package_guests']) && $_POST['package_guests'] !== '' && (int)$_POST['package_guests'] !== (int)$guests) {
+        fail_booking('Your package does not match the number of guests. Please select it again.', 1, 'service_id');
+    }
+    $variantPrice = null;
+    try {
+        $st = $pdo->prepare('SELECT price FROM package_variants WHERE package_id = ? AND guests = ?');
+        $st->execute([$pkgId, $guests]);
+        $vp = $st->fetchColumn();
+        $variantPrice = ($vp === false) ? false : (float)$vp;
+    } catch (Throwable $e) {
+        $variantPrice = null;
+    }
+    if ($variantPrice === null && (int)($pkgChosen['max_guests'] ?? 0) === (int)$guests) {
+        $variantPrice = (float)$pkgChosen['price'];
+    }
+    if ($variantPrice === null || $variantPrice === false) {
+        fail_booking($pkgChosen['name'] . ' is not offered for ' . $guests . ' guest' . ($guests > 1 ? 's' : '') . '.', 1, 'service_id');
+    }
+    $pkgPrice = round($variantPrice, 2);
 }
 
 // Fetch selected add-ons with quantities
@@ -279,35 +330,67 @@ if (empty($_POST['agree_terms'])) {
 
 /* ---------- Compute Totals & Build Line Items ---------- */
 $total = 0.0;
-$lineItems = [];$firstServiceId = null;
+$lineItems = [];
+$firstServiceId = null;
 
-if ($room && (float)$room['price'] > 0) {
-    $roomFee = round((float)$room['price'], 2);
-    $total +=$roomFee;
+// Room fee = hourly rate x stay length. Guests are treated at the same time,
+// so the stay is the longest total treatment time of any one guest (same rule as book.php).
+$guestMins = [];
+foreach ($guestAssignments as $ga) {
+    if ($ga['type'] !== 'service') continue;
+    $src = $servicesById[$ga['id']] ?? null;
+    if (!$src) {
+        fail_booking('One of your selected services is no longer available.', 1, 'service_id');
+    }
+    $guestMins[$ga['guest_no']] = ($guestMins[$ga['guest_no']] ?? 0) + (int)$src['duration_minutes'];
+}
+$pkgMins  = $pkgChosen ? (int)$pkgChosen['duration_minutes'] : 0;
+$stayMins = 0;
+for ($g = 1; $g <= $guests; $g++) {
+    $stayMins = max($stayMins, $pkgMins + ($guestMins[$g] ?? 0));
+}
+
+if ($room && (float)$room['price'] > 0 && $stayMins > 0) {
+    $roomFee = round((float)$room['price'] * $stayMins / 60, 2);
+    $total += $roomFee;
     $lineItems[] = [
         'guest_no'   => null,
         'type'       => 'room',
         'id'         => (int)$room['id'],
         'name'       => $room['name'] . ' (room fee)',
         'unit_price' => $roomFee,
-        'duration'   => (int)($room['duration_minutes'] ?? 0),
-        'line_total' =>$roomFee,
+        'duration'   => $stayMins,
+        'line_total' => $roomFee,
     ];
 }
 
-foreach ($guestAssignments as$ga) {
-    $src =$ga['type'] === 'service' ? ($servicesById[$ga['id']] ?? null) : ($packagesById[$ga['id']] ?? null);
+if ($pkgChosen) {
+    $total += $pkgPrice;
+    $lineItems[] = [
+        'guest_no'   => null,
+        'type'       => 'package',
+        'id'         => (int)$pkgChosen['id'],
+        'name'       => $pkgChosen['name'] . ' (' . $guests . ' guest' . ($guests > 1 ? 's' : '') . ')',
+        'unit_price' => $pkgPrice,
+        'duration'   => $pkgMins,
+        'line_total' => $pkgPrice,
+    ];
+}
+
+foreach ($guestAssignments as $ga) {
+    if ($ga['type'] !== 'service') continue;
+    $src = $servicesById[$ga['id']] ?? null;
     if (!$src) {
         fail_booking('One of your selected services is no longer available.', 1, 'service_id');
     }
-    if ($ga['type'] === 'service' &&$firstServiceId === null) {
+    if ($firstServiceId === null) {
         $firstServiceId = (int)$src['id'];
     }
     $price = round((float)$src['price'], 2);
-    $total +=$price;
+    $total += $price;
     $lineItems[] = [
         'guest_no'   => $ga['guest_no'],
-        'type'       => $ga['type'],
+        'type'       => 'service',
         'id'         => (int)$src['id'],
         'name'       => $src['name'],
         'unit_price' => $price,
