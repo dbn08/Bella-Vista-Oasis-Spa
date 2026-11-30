@@ -91,6 +91,27 @@ try {
     }
 } catch (Throwable $e) {}
 
+/* The admin Payments tab saves account details in `payment_accounts`.
+   Those values always win over the defaults above, so edits show up here right away. */
+try {
+    $adminAccounts = [];
+    foreach ($pdo->query('SELECT provider, bank_name, account_name, account_number FROM payment_accounts')->fetchAll() as $acRow) {
+        $adminAccounts[$acRow['provider']] = $acRow;
+    }
+    foreach (['ewallet', 'bank'] as $grpKey) {
+        foreach ($defaultPaymentProviders[$grpKey] as $pk => &$pvRef) {
+            if (!isset($adminAccounts[$pk])) continue;
+            $acRow = $adminAccounts[$pk];
+            if (trim((string)$acRow['account_name']) !== '')   $pvRef['account_name']   = $acRow['account_name'];
+            if (trim((string)$acRow['account_number']) !== '') $pvRef['account_number'] = $acRow['account_number'];
+            if ($grpKey === 'bank' && trim((string)$acRow['bank_name']) !== '') $pvRef['bank_name'] = $acRow['bank_name'];
+        }
+        unset($pvRef);
+    }
+} catch (Throwable $e) {
+    // payment_accounts does not exist yet (admin never opened the Payments tab): keep the defaults.
+}
+
 $ewalletProvidersFormatted = [];
 foreach ($defaultPaymentProviders['ewallet'] as $pk => $pv) {
     $ewalletProvidersFormatted[$pk] = [
@@ -160,9 +181,17 @@ function room_category(array $r): string
 
 // Accommodations are loaded from the Rooms table (managed in the admin dashboard).
 // Room price is PER HOUR; the total is computed from the guests' treatment time.
+// Display order (same as the admin dashboard): Open Treatment Area, Single, Couples, Family.
 bv_seed_open_area($pdo);
 try {
-    $dbRooms = $pdo->query('SELECT * FROM rooms WHERE active = 1 ORDER BY min_guests ASC, price ASC, id ASC')->fetchAll();
+    $dbRooms = $pdo->query("SELECT * FROM rooms WHERE active = 1 ORDER BY
+        CASE
+            WHEN name LIKE '%Open%'   THEN 0
+            WHEN name LIKE '%Single%' THEN 1
+            WHEN name LIKE '%Couple%' THEN 2
+            WHEN name LIKE '%Family%' THEN 3
+            ELSE 4
+        END, price ASC, id ASC")->fetchAll();
 } catch (Throwable $e) {
     $dbRooms = [];
 }
@@ -400,17 +429,24 @@ $bookingConfig = [
     --bv-font-display: "Cormorant Garamond", Georgia, serif;
     --bv-font-body: "Jost", system-ui, -apple-system, "Segoe UI", sans-serif;
     --bv-radius-card: 20px; --bv-radius-pill: 999px; --bv-btn-height: 42px;
+    --hdr-h: 0px; /* real header height, set by script so the sidebar can stick right below it */
 }
 
-.site-header { min-height: 0 !important; padding: 10px 24px !important; }
-.booking-layout { display: grid !important; grid-template-columns: 280px minmax(0, 1fr) !important; }
-.booking-aside { padding: 28px 24px !important; }
+/* Sticky header: stays on screen while scrolling */
+.site-header { min-height: 0 !important; padding: 10px 24px !important; position: sticky !important; top: 0 !important; z-index: 900 !important; background: var(--bv-card) !important; }
+.booking-layout { display: grid !important; grid-template-columns: 280px minmax(0, 1fr) !important; align-items: start !important; overflow: visible !important; }
+/* Sticky sidebar ("Your time, your ritual" and everything under it): stays beside the form while scrolling */
+.booking-aside { padding: 28px 24px !important; position: sticky !important; top: var(--hdr-h) !important; align-self: start !important; height: calc(100vh - var(--hdr-h)) !important; min-height: 0 !important; overflow-y: auto !important; }
 .booking-aside h1 { font-size: clamp(28px, 2.3vw, 38px) !important; line-height: 1.12 !important; }
 .booking-form-wrap { max-width: none !important; padding: 24px clamp(20px, 3vw, 44px) 120px !important; font-family: var(--bv-font-body); }
 .booking-form-wrap h3, .booking-form-wrap h4 { font-family: var(--bv-font-display); font-weight: 600; color: var(--bv-ink); }
 .booking-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 22px; }
 .booking-head h2 { margin: 0; font-size: 32px; line-height: 1.1; }
-@media (max-width: 900px) { .booking-layout { grid-template-columns: 1fr !important; } }
+#stepper { scroll-margin-top: calc(var(--hdr-h) + 16px); }
+@media (max-width: 900px) {
+    .booking-layout { grid-template-columns: 1fr !important; }
+    .booking-aside { position: static !important; height: auto !important; overflow: visible !important; }
+}
 
 /* Clickable Stepper */
 .stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 9px 18px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
@@ -512,9 +548,14 @@ $bookingConfig = [
 .choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; padding: 155px 16px 14px; overflow: visible; }
 .choice-facts { display: contents; }
 .choice-facts .fact:not(.price) { grid-column: 1 / -1; order: 1; color: rgba(247, 239, 228, .78); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
-.choice-name { grid-column: 1 / -1; order: 2; color: #fff; font-family: var(--bv-font-display); font-size: 22px; font-weight: 600; line-height: 1.18; }
-.choice-desc { grid-column: 1 / -1; order: 3; display: -webkit-box; min-height: 4.1em; margin-bottom: 4px; overflow: hidden; color: rgba(247, 239, 228, .84); font-size: 12.5px; line-height: 1.42; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.choice-facts .fact.price { grid-column: 1; order: 4; color: #fff; font-family: var(--bv-font-display); font-size: 18px; font-weight: 600; }
+/* Treatment / room names use the same cream color as the homepage treatment menu */
+.choice-card .choice-name,
+.booking-form-wrap .choice-card .choice-name,
+body.booking-page .booking-form-wrap .choice-card .choice-name { grid-column: 1 / -1; order: 2; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 22px; font-weight: 500; line-height: 1.2; text-shadow: 0 2px 14px rgba(0, 0, 0, .35); }
+.choice-desc { grid-column: 1 / -1; order: 3; display: -webkit-box; min-height: 4.1em; margin-bottom: 4px; overflow: hidden; color: #ecd7b3 !important; font-size: 12.5px; line-height: 1.42; text-shadow: 0 1px 6px rgba(22, 13, 8, .55); -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.choice-card .choice-facts .fact.price,
+.booking-form-wrap .choice-card .choice-facts .fact.price,
+body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { grid-column: 1; order: 4; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 20px; font-weight: 500; }
 
 /* Card Action Button */
 .choice-card .choice-btn {
@@ -1117,6 +1158,18 @@ $bookingConfig = [
     </div>
     <div style="margin-top:20px;"><button type="button" class="bv-btn bv-btn--primary" style="width:100%;" id="confirmRoomDrawerBtn">Confirm →</button></div>
 </aside>
+
+<script>
+/* Keep the sidebar stuck right under the sticky header (measures the real header height). */
+(function () {
+    const header = document.querySelector('.site-header');
+    const setH = () => document.documentElement.style.setProperty('--hdr-h', (header ? header.offsetHeight : 0) + 'px');
+    setH();
+    window.addEventListener('resize', setH);
+    window.addEventListener('load', setH);
+    if (window.ResizeObserver && header) new ResizeObserver(setH).observe(header);
+})();
+</script>
 
 <script>
 window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
