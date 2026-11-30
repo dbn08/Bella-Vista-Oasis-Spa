@@ -119,75 +119,101 @@ $policies = [
     ['Grace Period', 'Slots are held for 15 minutes past your scheduled time.'],
 ];
 
-// Accommodations: Open Treatment Area, Single Room, Couple Room, Family Lounge (Up to 6 Guests)
+/* Adds "Open Treatment Area" to the Rooms table once (capacity 1-10, free) so the admin can manage it.
+   If the admin deletes it later it stays deleted. */
+function bv_seed_open_area(PDO $pdo): void
+{
+    try {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS bv_flags (flag_key VARCHAR(60) NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM bv_flags WHERE flag_key = ?');
+        $chk->execute(['open_area_seeded']);
+        if ((int)$chk->fetchColumn() > 0) return;
+        if (!$pdo->query("SHOW COLUMNS FROM rooms LIKE 'amenities'")->fetch()) {
+            $pdo->exec("ALTER TABLE rooms ADD COLUMN amenities TEXT NULL");
+        }
+        $has = (int)$pdo->query("SELECT COUNT(*) FROM rooms WHERE LOWER(name) LIKE '%open%'")->fetchColumn();
+        if ($has === 0) {
+            $pdo->prepare('INSERT INTO rooms (name, description, amenities, min_guests, max_guests, duration_minutes, price, active) VALUES (?,?,?,?,?,?,?,1)')
+                ->execute([
+                    'Open Treatment Area',
+                    'Shared treatment space with dedicated therapist assignment. Individual spa services only.',
+                    'Shared Tranquil Treatment Area,Dedicated Certified Therapist,Fresh Towels & Linens,Complimentary Herbal Tea',
+                    1, 10, 60, 0,
+                ]);
+        }
+        $pdo->prepare('INSERT IGNORE INTO bv_flags (flag_key) VALUES (?)')->execute(['open_area_seeded']);
+    } catch (Throwable $e) {
+        error_log('book.php seed open area: ' . $e->getMessage());
+    }
+}
+
+function room_category(array $r): string
+{
+    $n = strtolower((string)($r['name'] ?? ''));
+    if (str_contains($n, 'open'))   return 'open';
+    if (str_contains($n, 'single')) return 'single';
+    if (str_contains($n, 'couple')) return 'couples';
+    if (str_contains($n, 'family')) return 'family';
+    $max = (int)($r['max_guests'] ?? 1);
+    return $max <= 1 ? 'single' : ($max === 2 ? 'couples' : 'family');
+}
+
+// Accommodations are loaded from the Rooms table (managed in the admin dashboard).
+// Room price is PER HOUR; the total is computed from the guests' treatment time.
+bv_seed_open_area($pdo);
 try {
-    $dbRooms = $pdo->query('SELECT * FROM rooms WHERE active = 1')->fetchAll();
+    $dbRooms = $pdo->query('SELECT * FROM rooms WHERE active = 1 ORDER BY min_guests ASC, price ASC, id ASC')->fetchAll();
 } catch (Throwable $e) {
     $dbRooms = [];
 }
 
-$roomMap = [];
-foreach ($dbRooms as $r) {
-    $n = strtolower($r['name']);
-    if (str_contains($n, 'single')) $roomMap['single'] = $r;
-    elseif (str_contains($n, 'couple')) $roomMap['couples'] = $r;
-    elseif (str_contains($n, 'family')) $roomMap['family'] = $r;
+$defaultAmenities = [
+    'open'    => ['Shared Tranquil Treatment Area', 'Dedicated Certified Therapist', 'Fresh Towels & Linens', 'Complimentary Herbal Tea'],
+    'single'  => ['Private Treatment Bed', 'Aromatherapy Diffuser', 'Ambient Music', 'Fresh Towels & Plush Robe', 'Complimentary Herbal Tea'],
+    'couples' => ['Side-by-Side Massage Beds', 'Private En-Suite Shower', 'Warm Ambient Lighting', 'Plush Robes & Slippers', 'Complimentary Herbal Tea'],
+    'family'  => ['Private Family Lounge', 'Dedicated Lounge Seating', 'Private Restroom & Shower', 'Plush Robes & Towels', 'Complimentary Refreshments'],
+];
+
+if (!$dbRooms) {
+    // Safety net only (e.g. the rooms table cannot be read)
+    $dbRooms = [
+        ['id' => 0, 'name' => 'Open Treatment Area', 'description' => 'Shared treatment space with dedicated therapist assignment. Individual spa services only.', 'min_guests' => 1, 'max_guests' => 10, 'price' => 0,   'image' => '', 'amenities' => ''],
+        ['id' => 1, 'name' => 'Single Room',  'description' => 'Private suite designed for solo relaxation.',          'min_guests' => 1, 'max_guests' => 1, 'price' => 300, 'image' => '', 'amenities' => ''],
+        ['id' => 2, 'name' => 'Couple Room',  'description' => 'Intimate dual-bed private suite for two guests.',       'min_guests' => 2, 'max_guests' => 2, 'price' => 500, 'image' => '', 'amenities' => ''],
+        ['id' => 3, 'name' => 'Family Lounge', 'description' => 'Spacious private wellness lounge for 3 to 6 guests.', 'min_guests' => 3, 'max_guests' => 6, 'price' => 800, 'image' => '', 'amenities' => ''],
+    ];
 }
 
-$accommodations = [
-    [
-        'id' => 0,
-        'cat' => 'open',
-        'name' => 'Open Treatment Area',
-        'badge' => 'No Private Room',
-        'min_guests' => 1,
-        'max_guests' => 1,
-        'duration_minutes' => 60,
-        'price' => 0.00,
-        'description' => 'Shared treatment space with dedicated therapist assignment. Individual spa services only.',
-        'amenities' => ['Shared Tranquil Treatment Area', 'Dedicated Certified Therapist', 'Fresh Towels & Linens', 'Complimentary Herbal Tea'],
-        'image' => '',
-    ],
-    [
-        'id' => (int)($roomMap['single']['id'] ?? 1),
-        'cat' => 'single',
-        'name' => $roomMap['single']['name'] ?? 'Single Room',
-        'badge' => '1 Guest',
-        'min_guests' => 1,
-        'max_guests' => 1,
-        'duration_minutes' => (int)($roomMap['single']['duration_minutes'] ?? 60),
-        'price' => (float)($roomMap['single']['price'] ?? 0),
-        'description' => $roomMap['single']['description'] ?? 'Private suite designed for solo relaxation.',
-        'amenities' => !empty($roomMap['single']['amenities']) ? array_map('trim', explode(',', $roomMap['single']['amenities'])) : ['Private Treatment Bed', 'Aromatherapy Diffuser', 'Ambient Music', 'Fresh Towels & Plush Robe', 'Complimentary Herbal Tea'],
-        'image' => $roomMap['single']['image'] ?? '',
-    ],
-    [
-        'id' => (int)($roomMap['couples']['id'] ?? 2),
-        'cat' => 'couples',
-        'name' => $roomMap['couples']['name'] ?? 'Couple Room',
-        'badge' => '2 Guests',
-        'min_guests' => 2,
-        'max_guests' => 2,
-        'duration_minutes' => (int)($roomMap['couples']['duration_minutes'] ?? 90),
-        'price' => (float)($roomMap['couples']['price'] ?? 500),
-        'description' => $roomMap['couples']['description'] ?? 'Intimate dual-bed private suite for two guests.',
-        'amenities' => !empty($roomMap['couples']['amenities']) ? array_map('trim', explode(',', $roomMap['couples']['amenities'])) : ['Side-by-Side Massage Beds', 'Private En-Suite Shower', 'Warm Ambient Lighting', 'Plush Robes & Slippers', 'Complimentary Herbal Tea'],
-        'image' => $roomMap['couples']['image'] ?? '',
-    ],
-    [
-        'id' => (int)($roomMap['family']['id'] ?? 3),
-        'cat' => 'family',
-        'name' => $roomMap['family']['name'] ?? 'Family Lounge',
-        'badge' => 'Up to 6 Guests',
-        'min_guests' => 3,
-        'max_guests' => 6,
-        'duration_minutes' => (int)($roomMap['family']['duration_minutes'] ?? 120),
-        'price' => (float)($roomMap['family']['price'] ?? 1200),
-        'description' => 'Spacious private wellness lounge accommodating 3 to 6 guests together.',
-        'amenities' => ['Private Family Lounge (Up to 6 Guests)', 'Dedicated Lounge Seating', 'Private Restroom & Shower', 'Plush Robes & Towels', 'Complimentary Refreshments'],
-        'image' => $roomMap['family']['image'] ?? '',
-    ],
-];
+$accommodations = [];
+foreach ($dbRooms as $r) {
+    $cat  = room_category($r);
+    $minG = max(1, (int)($r['min_guests'] ?? 1));
+    $maxG = max($minG, (int)($r['max_guests'] ?? $minG));
+    $am   = !empty($r['amenities'])
+        ? array_values(array_filter(array_map('trim', explode(',', (string)$r['amenities'])), 'strlen'))
+        : $defaultAmenities[$cat];
+    if ($cat === 'open') {
+        $badge = 'No Private Room';
+    } elseif ($minG === $maxG) {
+        $badge = $minG . ' Guest' . ($minG > 1 ? 's' : '');
+    } else {
+        $badge = 'Up to ' . $maxG . ' Guests';
+    }
+    $desc = trim((string)($r['description'] ?? ''));
+    if ($desc === '') $desc = 'Comfortable private sanctuary tailored for your party size.';
+    $accommodations[] = [
+        'id'         => (int)$r['id'],
+        'cat'        => $cat,
+        'name'       => (string)$r['name'],
+        'badge'      => $badge,
+        'min_guests' => $minG,
+        'max_guests' => $maxG,
+        'price'      => (float)($r['price'] ?? 0),   // per hour
+        'description'=> $desc,
+        'amenities'  => $am ?: $defaultAmenities[$cat],
+        'image'      => (string)($r['image'] ?? ''),
+    ];
+}
 
 // Spa Services & Packages Catalog
 $serviceCategories = [
@@ -199,8 +225,6 @@ $serviceCategories = [
 ];
 
 $catalogServices = [
-    ['id' => 101, 'category' => 'massage', 'name' => 'Swedish Massage', 'duration_minutes' => 60, 'price' => 500, 'description' => 'Gentle massage using flowing strokes for relaxation.'],
-    ['id' => 102, 'category' => 'massage', 'name' => 'Deep Tissue Massage', 'duration_minutes' => 60, 'price' => 650, 'description' => 'Focuses on deeper muscle layers to relieve tension.'],
     ['id' => 103, 'category' => 'massage', 'name' => 'Aromatherapy Massage', 'duration_minutes' => 60, 'price' => 600, 'description' => 'Combines massage techniques with essential oils.'],
     ['id' => 104, 'category' => 'massage', 'name' => 'Hot Stone Massage', 'duration_minutes' => 75, 'price' => 750, 'description' => 'Uses warmed stones during the massage.'],
     ['id' => 105, 'category' => 'massage', 'name' => 'Foot Reflexology', 'duration_minutes' => 45, 'price' => 350, 'description' => 'Applies pressure to specific areas of the feet.'],
@@ -241,6 +265,26 @@ $catalogPackages = [
 try {
     $svcCols = $pdo->query("SHOW COLUMNS FROM services")->fetchAll(PDO::FETCH_COLUMN);
     if (!in_array('category', $svcCols, true)) $pdo->exec("ALTER TABLE services ADD COLUMN category VARCHAR(50) DEFAULT 'massage'");
+    // Retire the two catalog copies that duplicated services the spa already has
+    // (only rows still carrying the original catalog description are removed).
+    $retiredServices = [
+        ['Swedish Massage', 'Gentle massage using flowing strokes for relaxation.'],
+        ['Deep Tissue Massage', 'Focuses on deeper muscle layers to relieve tension.'],
+    ];
+    $findOldSvc = $pdo->prepare("SELECT id, image FROM services WHERE LOWER(TRIM(name)) = LOWER(?) AND description = ?");
+    foreach ($retiredServices as $rt) {
+        $findOldSvc->execute([$rt[0], $rt[1]]);
+        foreach ($findOldSvc->fetchAll() as $oldSvc) {
+            try {
+                $pdo->prepare('UPDATE appointments SET service_id = NULL WHERE service_id = ?')->execute([(int)$oldSvc['id']]);
+                $pdo->prepare('DELETE FROM services WHERE id = ?')->execute([(int)$oldSvc['id']]);
+                $oi = (string)($oldSvc['image'] ?? '');
+                if ($oi !== '' && strpos($oi, 'assets/images/services/') === 0 && strpos($oi, '..') === false) @unlink(__DIR__ . '/' . $oi);
+            } catch (Throwable $e) {
+                error_log('book.php retire service: ' . $e->getMessage());
+            }
+        }
+    }
     $existingSvcs = [];
     foreach ($pdo->query("SELECT id, name FROM services")->fetchAll() as $r) $existingSvcs[strtolower(trim($r['name']))] = (int)$r['id'];
     $updSvc = $pdo->prepare("UPDATE services SET category = ?, description = ?, duration_minutes = ?, price = ?, active = 1 WHERE id = ?");
@@ -309,6 +353,9 @@ function payment_qr_image(array $pv, string $pk): string
 }
 
 $selectedService = isset($_GET['service']) ? (int)$_GET['service'] : 0;
+// book.php?category=nail opens the Spa Services tab of that category (used by the homepage treatment menu).
+$startCategory = isset($_GET['category']) ? strtolower(trim((string)$_GET['category'])) : '';
+if (!isset($serviceCategories[$startCategory])) $startCategory = '';
 $error      = $_SESSION['booking_error'] ?? '';
 $errorStep  = (int)($_SESSION['booking_error_step'] ?? 1);
 $errorField = (string)($_SESSION['booking_error_field'] ?? '');
@@ -332,6 +379,7 @@ $bookingConfig = [
     'errorField'       => $error ? $errorField : '',
     'oldForm'          => $oldForm,
     'errorMessage'     => $error,
+    'startCategory'    => $startCategory,
 ];
 ?>
 <!doctype html>
@@ -379,6 +427,7 @@ $bookingConfig = [
 .step-panel.active { display: block; }
 .step-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .step-head h3 { margin: 0; font-size: 28px; }
+.step-head.is-second { margin-top: 34px; }
 .sub-section-title { font-family: var(--bv-font-display); font-size: 24px; font-weight: 600; margin: 24px 0 12px; color: var(--bv-ink); }
 .compact-step-wrap { max-width: 660px; }
 
@@ -407,6 +456,8 @@ $bookingConfig = [
 .room-drawer-eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--bv-green); }
 .room-drawer-title { margin: 4px 0 0; font-size: 28px; }
 .room-drawer-meta { margin: 4px 0 0; font-size: 13px; color: var(--bv-muted); }
+.room-drawer-note { margin: 6px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--bv-green-soft); color: #36593b; font-size: 12px; line-height: 1.45; }
+.room-drawer-note[hidden] { display: none !important; }
 .room-drawer-desc { margin: 10px 0 0; font-size: 13.5px; color: var(--bv-muted); line-height: 1.5; }
 .room-drawer-close { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--bv-line-strong); background: var(--bv-cream); font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .room-drawer-section { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--bv-line); }
@@ -422,6 +473,8 @@ $bookingConfig = [
 .field-error { display: flex; align-items: center; gap: 5px; margin-top: 6px; color: var(--bv-red) !important; font-size: 12px !important; font-weight: 500; }
 .field-error:empty, .field-error[hidden] { display: none !important; }
 .field-error::before { content: "⚠"; font-size: 12px; }
+.field-notice { display: block; margin-top: 8px; color: #8a5a14; font-size: 12.5px; font-weight: 500; }
+.field-notice:empty { display: none; }
 .invalid-input { border-color: var(--bv-red) !important; background: var(--bv-red-soft) !important; box-shadow: 0 0 0 3px rgba(184, 50, 50, .15) !important; }
 .valid-input { border-color: var(--bv-green) !important; }
 
@@ -618,7 +671,7 @@ $bookingConfig = [
 .apply-all-bar[hidden] { display: none; }
 .apply-all-btn { padding: 4px 10px; border-radius: var(--bv-radius-pill); border: 0; background: var(--bv-green); color: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
 .summary-box { padding: 10px 12px; border-radius: 12px; background: #efebe6; font-size: 12.5px; }
-.breakdown .row { display: flex; justify-content: space-between; padding: 3px 0; }
+.breakdown .row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .breakdown .row.sub { padding-left: 10px; color: var(--bv-muted); font-size: 12px; }
 .summary-meta { margin: 10px 0 0; font-size: 12.5px; }
 .summary-meta div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #e0d4c3; }
@@ -659,9 +712,9 @@ $bookingConfig = [
 <aside class="booking-aside">
     <p class="eyebrow">Your time, your ritual</p>
     <h1>Make space<br>for <em>yourself.</em></h1>
-    <p>Choose your accommodation, select your treatments, and pick your preferred schedule.</p>
-    <div class="aside-detail"><span>✦</span><div><strong>Flexible Spaces</strong><small>Open Treatment Area or Private Suites.</small></div></div>
+    <p>Select your spa services, choose your accommodation, and pick your preferred schedule.</p>
     <div class="aside-detail"><span>◷</span><div><strong>Tailored Care</strong><small>Individual services or curated packages.</small></div></div>
+    <div class="aside-detail"><span>✦</span><div><strong>Flexible Spaces</strong><small>Open Treatment Area or Private Suites.</small></div></div>
 </aside>
 
 <section class="booking-form-wrap">
@@ -670,7 +723,7 @@ $bookingConfig = [
     <div class="booking-head">
         <h2>Reserve your visit</h2>
         <ol class="stepper" id="stepper">
-            <li data-step="1" class="active">Accommodation &amp; Services</li>
+            <li data-step="1" class="active">Services &amp; Accommodation</li>
             <li data-step="2">Date &amp; Time</li>
             <li data-step="3">Your Details</li>
             <li data-step="4">Payment</li>
@@ -684,51 +737,9 @@ $bookingConfig = [
     <input type="hidden" name="guests" id="guests" value="1">
     <input type="hidden" name="accommodation_type" id="accommodation_type" value="">
 
-    <!-- STEP 1: ACCOMMODATION & SERVICES -->
+    <!-- STEP 1: SPA SERVICES FIRST, THEN ACCOMMODATION -->
     <div class="step-panel active" data-step="1">
-        <div class="step-head">
-            <h3>Choose Accommodation</h3>
-            <div class="selected-room-pill" id="selectedRoomPill" hidden>
-                <span>✓ <strong id="pillRoomName">Open Treatment Area</strong> · <span id="pillGuestCount">1 guest</span></span>
-                <button type="button" id="reopenRoomDrawerBtn">Details &amp; Guests</button>
-            </div>
-        </div>
-
-        <div class="choice-list" id="roomList">
-            <?php foreach ($accommodations as $acc):
-                $img = $acc['id'] > 0 ? item_image($acc, 'rooms') : '';
-                $priceLabel = $acc['price'] > 0 ? '₱' . number_format($acc['price'], 2) : 'Free / Included';
-                $valAttr = $acc['id'] > 0 ? (string)$acc['id'] : '';
-            ?>
-            <label class="choice-card room-card"
-                   data-min="<?= (int)$acc['min_guests'] ?>"
-                   data-max="<?= (int)$acc['max_guests'] ?>"
-                   data-category="<?= e($acc['cat']) ?>"
-                   data-name="<?= e($acc['name']) ?>"
-                   data-desc="<?= e($acc['description']) ?>"
-                   data-duration="<?= (int)$acc['duration_minutes'] ?>"
-                   data-price="<?= e((string)$acc['price']) ?>"
-                   data-price-label="<?= e($priceLabel) ?>"
-                   data-amenities="<?= e(json_encode($acc['amenities'], JSON_UNESCAPED_UNICODE)) ?>">
-                <input type="radio" name="room_id" value="<?= e($valAttr) ?>" data-cat="<?= e($acc['cat']) ?>">
-                <span class="choice-thumb">
-                    <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($acc['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph"><?= $acc['cat'] === 'open' ? '✦' : '⌂' ?></span><?php endif; ?>
-                </span>
-                <span class="choice-body">
-                    <strong class="choice-name"><?= e($acc['name']) ?></strong>
-                    <span class="choice-desc"><?= e($acc['description']) ?></span>
-                    <span class="choice-facts">
-                        <span class="fact"><?= e($acc['badge']) ?></span>
-                        <span class="fact price"><?= e($priceLabel) ?></span>
-                    </span>
-                    <span class="choice-btn"><span class="off">Select</span><span class="on">✓ Selected</span></span>
-                </span>
-            </label>
-            <?php endforeach; ?>
-        </div>
-        <small class="field-error" id="roomError"></small>
-
-        <div class="sub-section-title">Spa Services</div>
+        <div class="step-head"><h3>Choose Spa Services</h3></div>
 
         <div class="choice-tabs" role="tablist">
             <?php $first = true; foreach ($serviceCategories as $catKey => $catLabel): ?>
@@ -840,6 +851,50 @@ $bookingConfig = [
             </div>
         </div>
         <?php endif; ?>
+
+        <!-- Accommodation comes after the services -->
+        <div class="step-head is-second">
+            <h3>Choose Accommodation</h3>
+            <div class="selected-room-pill" id="selectedRoomPill" hidden>
+                <span>✓ <strong id="pillRoomName">Open Treatment Area</strong> · <span id="pillGuestCount">1 guest</span></span>
+                <button type="button" id="reopenRoomDrawerBtn">Details &amp; Guests</button>
+            </div>
+        </div>
+
+        <div class="choice-list" id="roomList">
+            <?php foreach ($accommodations as $acc):
+                $img = $acc['id'] > 0 ? item_image($acc, 'rooms') : '';
+                $priceLabel = $acc['price'] > 0 ? '₱' . number_format($acc['price'], 2) . ' / hour' : 'Free / Included';
+                // The Open Treatment Area is saved with no room_id (same as before); private rooms use their real id.
+                $valAttr = $acc['cat'] === 'open' ? '' : (string)$acc['id'];
+            ?>
+            <label class="choice-card room-card"
+                   data-min="<?= (int)$acc['min_guests'] ?>"
+                   data-max="<?= (int)$acc['max_guests'] ?>"
+                   data-category="<?= e($acc['cat']) ?>"
+                   data-name="<?= e($acc['name']) ?>"
+                   data-desc="<?= e($acc['description']) ?>"
+                   data-price="<?= e((string)$acc['price']) ?>"
+                   data-price-label="<?= e($priceLabel) ?>"
+                   data-amenities="<?= e(json_encode($acc['amenities'], JSON_UNESCAPED_UNICODE)) ?>">
+                <input type="radio" name="room_id" value="<?= e($valAttr) ?>" data-cat="<?= e($acc['cat']) ?>">
+                <span class="choice-thumb">
+                    <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($acc['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph"><?= $acc['cat'] === 'open' ? '✦' : '⌂' ?></span><?php endif; ?>
+                </span>
+                <span class="choice-body">
+                    <strong class="choice-name"><?= e($acc['name']) ?></strong>
+                    <span class="choice-desc"><?= e($acc['description']) ?></span>
+                    <span class="choice-facts">
+                        <span class="fact"><?= e($acc['badge']) ?></span>
+                        <span class="fact price"><?= e($priceLabel) ?></span>
+                    </span>
+                    <span class="choice-btn"><span class="off">Select</span><span class="on">✓ Selected</span></span>
+                </span>
+            </label>
+            <?php endforeach; ?>
+        </div>
+        <small class="field-error" id="roomError"></small>
+        <small class="field-notice" id="pkgNotice"></small>
     </div>
 
     <!-- STEP 2: DATE & TIME -->
@@ -1043,6 +1098,7 @@ $bookingConfig = [
                 <span class="room-drawer-eyebrow">✦ Selected Accommodation</span>
                 <h4 class="room-drawer-title" id="drawerRoomName">Open Treatment Area</h4>
                 <p class="room-drawer-meta" id="drawerRoomMeta">Free / Included</p>
+                <p class="room-drawer-note" id="drawerRoomNote" hidden>Room fee is charged per hour and is computed automatically from your guests' total treatment time.</p>
             </div>
             <button type="button" class="room-drawer-close" id="closeRoomDrawerBtn">×</button>
         </div>
@@ -1051,12 +1107,7 @@ $bookingConfig = [
         <div class="room-drawer-section">
             <span class="room-drawer-label">Number of Guests</span>
             <div id="guestFixedDisplay" class="guest-fixed-pill"><span id="guestFixedText">1 guest</span><small>Fixed</small></div>
-            <select id="familyGuestsSelect" class="guest-family-select" hidden>
-                <option value="3">3 guests</option>
-                <option value="4">4 guests</option>
-                <option value="5">5 guests</option>
-                <option value="6">6 guests</option>
-            </select>
+            <select id="familyGuestsSelect" class="guest-family-select" hidden></select>
         </div>
 
         <div class="room-drawer-section">
@@ -1077,12 +1128,19 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     const formatPeso = n => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const normTime = t => { const m = String(t || '').trim().match(/^(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
+    // 90 -> "1 hr 30 mins", 120 -> "2 hours", 45 -> "45 mins"
+    const fmtMins = m => {
+        const h = Math.floor(m / 60), r = m % 60;
+        if (h === 0) return `${r} mins`;
+        if (r === 0) return `${h} ${h > 1 ? 'hours' : 'hour'}`;
+        return `${h} hr ${r} mins`;
+    };
 
     const guestsInput = byId('guests'), familySelect = byId('familyGuestsSelect'), dateInput = byId('appointment_date');
     const nameInput = byId('customer_name'), emailInput = byId('email'), phoneInput = byId('phone');
     const paymentMethodInput = byId('payment_method'), paymentProviderInput = byId('payment_provider'), paymentPlanInput = byId('payment_plan'), referenceInput = byId('reference_no'), proofInput = byId('proof_image');
 
-    let currentStep = 1, currentTotal = 0;
+    let currentStep = 1, currentTotal = 0, currentRoomFee = 0, currentStayMins = 0, currentRoomRate = 0;
     const guestPicks = { 1: new Set() }, activeCards = new Set();
 
     document.querySelectorAll('.treatment-card[data-preselect="1"]').forEach(c => { activeCards.add(c.dataset.key); guestPicks[1].add(c.dataset.key); });
@@ -1116,6 +1174,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('accommodation_type').value = cat;
         byId('drawerRoomName').textContent = selected.dataset.name;
         byId('drawerRoomMeta').textContent = selected.dataset.priceLabel;
+        byId('drawerRoomNote').hidden = !(+selected.dataset.price > 0);
         byId('drawerRoomDesc').textContent = selected.dataset.desc;
 
         if (min === max) {
@@ -1127,7 +1186,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             byId('guestFixedDisplay').hidden = true;
             familySelect.hidden = false;
             let opts = '';
-            for (let i = min; i <= max; i++) opts += `<option value="${i}">${i} guests</option>`;
+            for (let i = min; i <= max; i++) opts += `<option value="${i}">${i} guest${i > 1 ? 's' : ''}</option>`;
             familySelect.innerHTML = opts;
             const val = (preferredGuests >= min && preferredGuests <= max) ? preferredGuests : min;
             familySelect.value = String(val);
@@ -1149,6 +1208,10 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
 
     function filterPackagesByAccommodation(cat) {
         const tabPackages = byId('tabPackages');
+        const notice = byId('pkgNotice');
+        let removed = 0;
+        notice.textContent = '';
+
         if (cat === 'open') {
             tabPackages.hidden = true;
             if (tabPackages.classList.contains('active')) {
@@ -1156,6 +1219,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             }
             document.querySelectorAll('.package-card').forEach(pkg => {
                 pkg.hidden = true;
+                if (activeCards.has(pkg.dataset.key)) removed++;
                 activeCards.delete(pkg.dataset.key);
                 Object.values(guestPicks).forEach(set => set.delete(pkg.dataset.key));
             });
@@ -1165,10 +1229,16 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 const allowed = (cat === 'all' || pkg.dataset.roomType === cat);
                 pkg.hidden = !allowed;
                 if (!allowed) {
+                    if (activeCards.has(pkg.dataset.key)) removed++;
                     activeCards.delete(pkg.dataset.key);
                     Object.values(guestPicks).forEach(set => set.delete(pkg.dataset.key));
                 }
             });
+        }
+        if (removed > 0) {
+            notice.textContent = removed === 1
+                ? 'A selected package was removed because it does not fit this accommodation.'
+                : `${removed} selected packages were removed because they do not fit this accommodation.`;
         }
         refreshSliders();
     }
@@ -1355,9 +1425,25 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         let total = 0, rowsHtml = '', serviceCount = 0;
         const room = getSelectedRoomCard();
         byId('sumRoom').textContent = room ? room.dataset.name : '—';
-        if (room && +room.dataset.price > 0) {
-            total += +room.dataset.price;
-            rowsHtml += `<div class="row"><span>${escapeHtml(room.dataset.name)}</span><span>${formatPeso(+room.dataset.price)}</span></div>`;
+
+        // Room fee = hourly rate x stay length. Guests are treated at the same time,
+        // so the stay length is the longest total treatment time of any one guest.
+        let stayMins = 0;
+        for (let g = 1; g <= gCount; g++) {
+            let mins = 0;
+            (guestPicks[g] || []).forEach(k => {
+                const c = document.querySelector(`.treatment-card[data-key="${k}"]`);
+                if (c) mins += (+c.dataset.duration || 0);
+            });
+            stayMins = Math.max(stayMins, mins);
+        }
+        const roomRate = room ? (+room.dataset.price || 0) : 0;
+        const roomFee = (roomRate > 0 && stayMins > 0) ? Math.round(roomRate * stayMins / 60 * 100) / 100 : 0;
+        currentRoomFee = roomFee; currentStayMins = stayMins; currentRoomRate = roomRate;
+
+        if (room && roomFee > 0) {
+            total += roomFee;
+            rowsHtml += `<div class="row"><span>${escapeHtml(room.dataset.name)} (${fmtMins(stayMins)} × ${formatPeso(roomRate)}/hr)</span><span>${formatPeso(roomFee)}</span></div>`;
         }
 
         for (let g = 1; g <= gCount; g++) {
@@ -1635,10 +1721,11 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     /* ---------- Step Navigation & Clickable Stepper ---------- */
     async function isStepValid(step) {
         if (step === 1) {
-            if (!getSelectedRoomCard()) { byId('roomError').textContent = 'Please select an accommodation type first.'; return false; }
+            // Services come first on the page, then the accommodation.
             let count = 0;
             for (let g = 1; g <= (+guestsInput.value || 1); g++) count += (guestPicks[g]?.size || 0);
             if (!count) { byId('serviceError').textContent = 'Please select at least one spa service or package.'; return false; }
+            if (!getSelectedRoomCard()) { byId('roomError').textContent = 'Please select an accommodation type.'; return false; }
             return true;
         }
         if (step === 2) {
@@ -1676,6 +1763,8 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('nextBtn').style.display = step < 5 ? '' : 'none';
         byId('submitBtn').style.display = step === 5 ? '' : 'none';
 
+        if (step === 1) refreshSliders();
+
         if (step === 5) {
             byId('termsError').textContent = '';
             byId('termsError').hidden = true;
@@ -1695,6 +1784,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 ['Guests', escapeHtml(byId('sumGuests').textContent)],
                 ['Spa Services', lines.join('<br>') || '—'],
             ];
+            if (currentRoomFee > 0) rows.push(['Room Fee', escapeHtml(`${formatPeso(currentRoomFee)} (${fmtMins(currentStayMins)} × ${formatPeso(currentRoomRate)}/hr)`)]);
             if (addons.length) rows.push(['Add-ons', addons.join('<br>')]);
             rows.push(
                 ['Date & Time', escapeHtml(`${byId('sumDate').textContent} · ${byId('sumTime').textContent}`)],
@@ -1826,6 +1916,19 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     document.querySelectorAll('.choice-list').forEach(createSlider);
     updateSummary();
     restoreAfterServerError().catch(err => console.error('Could not restore the booking form:', err));
+
+    /* Opened from the homepage menu (book.php?category=nail) or from a service link (book.php?service=12):
+       show that category's tab first, so the customer lands right on those services. */
+    (function openStartCategory() {
+        if (config.errorMessage) return;
+        let cat = String(config.startCategory || '');
+        if (!cat) {
+            const pre = document.querySelector('.treatment-card[data-preselect="1"]');
+            if (pre) cat = pre.dataset.category || '';
+        }
+        if (!/^[a-z]+$/.test(cat)) return;
+        document.querySelector(`.choice-tab[data-panel="panel_${cat}"]`)?.click();
+    })();
 })();
 </script>
 </body>
