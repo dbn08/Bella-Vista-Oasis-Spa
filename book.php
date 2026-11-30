@@ -475,8 +475,16 @@ $bookingConfig = [
 .site-header { min-height: 0 !important; padding: 10px 24px !important; position: sticky !important; top: 0 !important; z-index: 900 !important; background: var(--bv-card) !important; }
 .booking-layout { display: grid !important; grid-template-columns: 280px minmax(0, 1fr) !important; align-items: start !important; overflow: visible !important; }
 
-.booking-aside { padding: 28px 24px !important; position: sticky !important; top: var(--hdr-h) !important; align-self: start !important; height: calc(100vh - var(--hdr-h)) !important; min-height: 0 !important; overflow-y: auto !important; }
+/* Sidebar: photo of the Bella Vista exterior, slightly see-through so the text stays readable.
+   Put exterior.jpg in assets/images/ */
+.booking-aside { padding: 28px 24px !important; position: sticky !important; top: var(--hdr-h) !important; align-self: start !important; height: calc(100vh - var(--hdr-h)) !important; min-height: 0 !important; overflow-y: auto !important;
+    background:
+        linear-gradient(180deg, rgba(22, 36, 27, .78) 0%, rgba(22, 36, 27, .58) 40%, rgba(22, 36, 27, .62) 70%, rgba(22, 36, 27, .82) 100%),
+        url('assets/images/exterior.jpg') 23% center / cover no-repeat,
+        #2f4033 !important; }
 .booking-aside h1 { font-size: clamp(28px, 2.3vw, 38px) !important; line-height: 1.12 !important; }
+.booking-aside h1, .booking-aside p, .booking-aside strong, .booking-aside small { text-shadow: 0 1px 10px rgba(8, 16, 11, .6); }
+.booking-aside p:not(.eyebrow), .booking-aside small { color: #f1e6d6 !important; }
 .booking-form-wrap { max-width: none !important; padding: 28px clamp(20px, 3vw, 44px) 140px !important; font-family: var(--bv-font-body); line-height: 1.5; }
 .booking-form-wrap h3, .booking-form-wrap h4 { font-family: var(--bv-font-display); font-weight: 600; color: var(--bv-ink); }
 .booking-head { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-bottom: 30px; }
@@ -574,21 +582,41 @@ $bookingConfig = [
 .choice-card[hidden] { display: none !important; }
 
 .choice-thumb { position: absolute; inset: 7px; z-index: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 203px 203px 12px 12px; background: linear-gradient(160deg, #6e543e, #362417); pointer-events: none; }
-.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .05) 0%, rgba(28, 17, 10, .86) 62%, rgba(22, 13, 8, .96) 100%); }
+.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .05) 0%, rgba(28, 17, 10, .80) 48%, rgba(22, 13, 8, .96) 100%); }
 .choice-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .thumb-ph { position: relative; z-index: 1; margin-bottom: 135px; color: rgba(247, 239, 228, .45); font-size: 44px; }
 
 .choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 155px 18px 18px; overflow: visible; }
 .choice-facts { display: contents; }
-.choice-facts .fact:not(.price) { grid-column: 1 / -1; order: 1; color: rgba(247, 239, 228, .78); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
 
-.choice-card .choice-name,
-.booking-form-wrap .choice-card .choice-name,
-body.booking-page .booking-form-wrap .choice-card .choice-name { grid-column: 1 / -1; order: 2; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 22px; font-weight: 500; line-height: 1.2; text-shadow: 0 2px 14px rgba(0, 0, 0, .35); }
-.choice-desc { grid-column: 1 / -1; order: 3; display: -webkit-box; min-height: 4.1em; margin: 2px 0 8px; overflow: hidden; color: #ecd7b3 !important; font-size: 12.5px; line-height: 1.42; text-shadow: 0 1px 6px rgba(22, 13, 8, .55); -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.choice-card .choice-facts .fact.price,
-.booking-form-wrap .choice-card .choice-facts .fact.price,
-body.booking-page .booking-form-wrap .choice-card .choice-facts .fact.price { grid-column: 1; order: 4; color: #fff !important; font-family: var(--bv-font-display) !important; font-size: 20px; font-weight: 500; }
+/* Card text: same look as the homepage treatment menu.
+   Names = Cormorant Garamond, white. Description = Jost, soft cream (#f1e6d6). Duration = gold (#e3cb9a).
+   The long selectors + text-fill-color make sure assets/style.css can never turn them dark again. */
+body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fact:not(.price) {
+    grid-column: 1 / -1; order: 1;
+    font-family: var(--bv-font-body) !important; font-size: 11px; font-weight: 500; letter-spacing: .24em; text-transform: uppercase;
+    color: #e3cb9a !important; -webkit-text-fill-color: #e3cb9a !important;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .55);
+}
+body.booking-page .booking-form-wrap .choice-card .choice-body .choice-name {
+    grid-column: 1 / -1; order: 2;
+    font-family: var(--bv-font-display) !important; font-size: 22px; font-weight: 500; line-height: 1.2;
+    color: #fff !important; -webkit-text-fill-color: #fff !important;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, .5);
+}
+body.booking-page .booking-form-wrap .choice-card .choice-body .choice-desc {
+    grid-column: 1 / -1; order: 3;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 4.5em; margin: 2px 0 8px;
+    font-family: var(--bv-font-body) !important; font-size: 13px; font-weight: 400; line-height: 1.5;
+    color: #f1e6d6 !important; -webkit-text-fill-color: #f1e6d6 !important;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
+}
+body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fact.price {
+    grid-column: 1; order: 4;
+    font-family: var(--bv-font-display) !important; font-size: 20px; font-weight: 500;
+    color: #fff !important; -webkit-text-fill-color: #fff !important;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, .5);
+}
 
 .choice-card .choice-btn {
     grid-column: 2 !important;
