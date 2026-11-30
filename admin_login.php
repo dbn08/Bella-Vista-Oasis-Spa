@@ -58,33 +58,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       box-shadow: 0 20px 50px rgba(63, 45, 32, 0.12) !important;
     }
 
+    /* Logo + brand name, centered */
     .login-brand {
-      margin-bottom: 18px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      width: 100%;
+      margin: 0 0 22px !important;
+      text-align: left;
+    }
+
+    .login-brand {
+      gap: 12px !important;
     }
 
     .login-brand .brand-mark {
-      width: 34px !important;
-      height: 34px !important;
+      width: 64px !important;
+      height: 44px !important;
+      flex-shrink: 0 !important;
       font-size: 14px !important;
     }
 
+    /* Staff access now sits under the heading */
     .login-card .eyebrow {
       font-size: 0.68rem !important;
       letter-spacing: 0.2em !important;
-      margin-bottom: 4px !important;
+      margin: 0 0 12px !important;
+      text-align: center !important;
     }
 
     .login-card h1 {
       font-size: 1.85rem !important;
       line-height: 1.15 !important;
       margin: 0 0 6px !important;
+      text-align: center !important;
     }
 
-    .login-card > p {
+    .login-card > p:not(.eyebrow) {
       font-size: 0.86rem !important;
       line-height: 1.5 !important;
       color: #6f5f52 !important;
       margin: 0 0 20px !important;
+      text-align: center !important;
     }
 
     .login-card .stack-form {
@@ -139,15 +154,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       margin-top: 4px !important;
     }
 
-    .login-hint {
-      display: block;
-      margin-top: 16px !important;
-      font-size: 0.74rem !important;
-      line-height: 1.45 !important;
-      color: #8b7a6a !important;
-      text-align: center;
-    }
-
     .login-card .alert.error {
       padding: 9px 14px !important;
       font-size: 0.8rem !important;
@@ -177,8 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <span>BELLA VISTA <small>OASIS SPA</small></span>
     </div>
 
+    <h1>Welcome back!</h1>
     <p class="eyebrow">Staff access</p>
-    <h1>Welcome back.</h1>
     <p>Sign in to manage bookings, rooms, packages, treatments, and add-ons.</p>
 
     <?php if ($error): ?>
@@ -201,8 +207,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <button class="button button-dark full" type="submit">Sign In</button>
     </form>
-
-    <small class="login-hint">Authorized spa staff only · Default: <strong>admin</strong> / <strong>Admin@12345</strong></small>
   </main>
 
   <a class="back-link-bottom" href="index.php">← Return to website</a>
