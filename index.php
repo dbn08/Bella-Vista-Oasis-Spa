@@ -1,6 +1,36 @@
 <?php
 require_once 'config.php';
 $services = $pdo->query('SELECT * FROM services WHERE active = 1 ORDER BY id')->fetchAll();
+
+/* Treatment menu = service categories (same list used in the admin Services page and on book.php) */
+$serviceCategories = [
+    'massage' => ['Massage Services',     'Relaxing and therapeutic massages, from aromatherapy to hot stone.'],
+    'body'    => ['Body Treatments',      'Scrubs, wraps and herbal treatments to refresh and renew your skin.'],
+    'facial'  => ['Facial & Skin Care',   'Cleansing, hydrating and anti-aging facials for glowing skin.'],
+    'nail'    => ['Nail Care Services',   'Manicures, pedicures and gel polish for polished hands and feet.'],
+    'hair'    => ['Hair Removal Services','Gentle waxing for the brows, underarms, arms and legs.'],
+];
+$byCategory = array_fill_keys(array_keys($serviceCategories), []);
+foreach ($services as $svc) {
+    $ck = strtolower(trim((string)($svc['category'] ?? 'massage')));
+    if (!isset($byCategory[$ck])) $ck = 'massage';
+    $byCategory[$ck][] = $svc;
+}
+
+/* Picture for a category card: the first service in it that has a picture. */
+function bv_category_image(array $list): string
+{
+    foreach ($list as $svc) {
+        if (!empty($svc['image'])) {
+            return preg_match('#^https?://#i', $svc['image']) ? $svc['image'] : ltrim($svc['image'], '/');
+        }
+        foreach (['jpg', 'jpeg', 'png', 'webp'] as $ext) {
+            $path = 'assets/images/services/' . (int)$svc['id'] . '.' . $ext;
+            if (is_file(__DIR__ . '/' . $path)) return $path;
+        }
+    }
+    return '';
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -23,6 +53,10 @@ $services = $pdo->query('SELECT * FROM services WHERE active = 1 ORDER BY id')->
     .bv-social h4{margin:0 0 6px;font-size:14px;font-weight:500}
     .bv-social a{display:inline-flex;align-items:center;gap:8px}
     .bv-social svg{width:16px;height:16px;flex-shrink:0}
+    /* ---------- Treatment menu: category cards (whole card opens the booking page) ---------- */
+    .service-card--cat.has-img::before{background-image:var(--card-img)!important}
+    .service-card--cat{cursor:pointer}
+    .service-card--cat .service-bottom a::after{content:"";position:absolute;inset:0;z-index:3}
   </style>
 </head>
 <body>
@@ -63,13 +97,18 @@ $services = $pdo->query('SELECT * FROM services WHERE active = 1 ORDER BY id')->
 <section class="services section" id="services">
   <div class="section-heading"><div><p class="eyebrow">Our treatment menu</p><h2>Find your kind<br><em>of calm.</em></h2></div><p>From soothing massages to restorative rituals, choose the experience that feels right for you.</p></div>
   <div class="service-grid">
-    <?php foreach ($services as $service): ?>
-    <article class="service-card">
-      <div class="service-icon"><?= e(mb_substr($service['name'], 0, 1)) ?></div>
-      <p class="service-duration"><?= (int)$service['duration_minutes'] ?> MINUTES</p>
-      <h3><?= e($service['name']) ?></h3>
-      <p><?= e($service['description']) ?></p>
-      <div class="service-bottom"><strong>₱<?= number_format((float)$service['price'], 2) ?></strong><a href="book.php?service=<?= (int)$service['id'] ?>">Book treatment →</a></div>
+    <?php foreach ($serviceCategories as $catKey => $cat):
+        $list = $byCategory[$catKey];
+        if (!$list) continue;
+        $count = count($list);
+        $from  = min(array_map(fn($x) => (float)$x['price'], $list));
+        $img   = bv_category_image($list);
+    ?>
+    <article class="service-card service-card--cat<?= $img ? ' has-img' : '' ?>"<?= $img ? ' style="--card-img:url(\'' . e($img) . '\')"' : '' ?>>
+      <p class="service-duration"><?= $count ?> TREATMENT<?= $count > 1 ? 'S' : '' ?></p>
+      <h3><?= e($cat[0]) ?></h3>
+      <p><?= e($cat[1]) ?></p>
+      <div class="service-bottom"><strong>From ₱<?= number_format($from, 2) ?></strong><a href="book.php?category=<?= e($catKey) ?>">Book now →</a></div>
     </article>
     <?php endforeach; ?>
   </div>
