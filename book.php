@@ -31,6 +31,8 @@ if (isset($_GET['slots'])) {
 }
 
 $preview = !empty($_GET['preview']);
+// Walk-in mode: only a logged-in admin (opened from the admin dashboard) gets the "Pay at the store" option.
+$walkin  = !empty($_GET['walkin']) && !empty($_SESSION['admin_id']);
 $spaInfo = [
     'address' => 'Bella Vista Oasis Spa front desk',
     'hours'   => 'Tuesday to Sunday, 9:00 AM to 5:30 PM',
@@ -128,10 +130,12 @@ foreach ($defaultPaymentProviders['bank'] as $pk => $pv) {
 }
 
 $paymentMethods = [
-    'cash'    => ['label' => 'Pay at the store', 'icon' => '₱', 'hint' => 'Pay full amount upon arrival'],
     'ewallet' => ['label' => 'E-wallet', 'icon' => '◎', 'hint' => implode(', ', array_column($ewalletProvidersFormatted, 'name')) . ' · Downpayment or Full Payment', 'providers' => $ewalletProvidersFormatted],
     'bank'    => ['label' => 'Online banking', 'icon' => '⌂', 'hint' => implode(', ', array_column($bankProvidersFormatted, 'name')) . ' · Downpayment or Full Payment', 'providers' => $bankProvidersFormatted],
 ];
+if ($walkin) {
+    $paymentMethods = ['cash' => ['label' => 'Pay at the store', 'icon' => '₱', 'hint' => 'Walk-in · pay on arrival']] + $paymentMethods;
+}
 
 $policies = [
     ['Operating Hours', 'Tuesday to Sunday, 9:00 AM to 5:30 PM (Closed on Mondays).'],
@@ -1021,7 +1025,11 @@ body.booking-page { overflow-x: hidden; }
 <?php if (!$preview): ?>
 <header class="site-header">
     <a class="brand" href="index.php"><span class="brand-mark">✦</span><span>BELLA VISTA <small>OASIS SPA</small></span></a>
+    <?php if ($walkin): ?>
+    <nav class="nav-links"><a href="admin_dashboard.php?tab=appointments" aria-label="Back to dashboard">← Back<span class="hide-sm"> to dashboard</span></a></nav>
+    <?php else: ?>
     <nav class="nav-links"><a href="track.php" aria-label="Track my booking">Track<span class="hide-sm"> my booking</span></a><a href="index.php" aria-label="Back to website">← Back<span class="hide-sm"> to website</span></a></nav>
+    <?php endif; ?>
 </header>
 <?php endif; ?>
 
@@ -1049,6 +1057,7 @@ body.booking-page { overflow-x: hidden; }
     </div>
 
     <form action="save_booking.php" method="post" id="bookingForm" enctype="multipart/form-data" novalidate>
+    <?php if ($walkin): ?><input type="hidden" name="walkin" value="1"><?php endif; ?>
     <div id="hiddenGuestInputs"></div>
     <input type="hidden" name="service_id" id="service_id" value="">
     <input type="hidden" name="guests" id="guests" value="1">
