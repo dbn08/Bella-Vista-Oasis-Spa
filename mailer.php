@@ -55,8 +55,8 @@ const BV_MAIL = [
 function bv_spa_info(): array
 {
     return [
-        // <<<<<< PALITAN DITO #4: totoong address ng spa
-        'address' => 'Bella Vista Oasis Spa front desk (add your street address here)',
+        // <<<<<< PALITAN DITO #4: totoong address ng spa (kapag meron na, ilagay dito ang buong street address)
+        'address' => 'Bella Vista Oasis Spa front desk',
         'hours'   => 'Tuesday to Sunday, 9:00 AM to 6:30 PM',
         // <<<<<< PALITAN DITO #5: totoong contact number ng spa
         'phone'   => '09765142518',
@@ -317,21 +317,28 @@ function bv_email_notice_box(string $title, string $text): string
  * $booking keys: code, name, date (Y-m-d), time (H:i), guests, items [[name, line_total]...],
  *                total, down_payment, method (cash|ewallet|bank), provider, reference, hold_hours
  * Returns [subject, html, text].
+ *
+ * Payment wording:
+ *   cash (pay at the store) -> no down payment; the full amount is paid at the spa on the appointment day
+ *   online, 30% down        -> down payment + balance at the spa
+ *   online, full payment    -> paid in full, nothing left to pay at the spa
  */
 function bv_email_booking_received(array $booking): array
 {
     $firstName = explode(' ', trim($booking['name']))[0];
     $when = date('l, F j, Y', strtotime($booking['date']));
     $time = date('g:i A', strtotime($booking['time']));
-    $balance = max($booking['total'] - $booking['down_payment'], 0);
+    $total = (float)$booking['total'];
+    $paid = (float)$booking['down_payment'];
+    $isCash = $booking['method'] === 'cash';
+    $isFullOnline = !$isCash && $total > 0 && $paid >= $total - 0.01;
+    $balance = max($total - $paid, 0);
     $trackUrl = bv_base_url() . '/track.php?code=' . urlencode($booking['code']);
-    $deadline = date('F j, Y g:i A', strtotime('+' . (int)$booking['hold_hours'] . ' hours'));
     $spa = bv_spa_info();
 
-    if ($booking['method'] === 'cash') {
-        $nextTitle = 'Next step: pay your down payment';
-        $nextText = 'Please pay ' . bv_mail_money($booking['down_payment']) . ' in cash at the spa front desk by ' . $deadline
-                  . ' and give your booking code. Your booking is confirmed once the front desk records your payment. Unpaid reservations are released automatically.';
+    if ($isCash) {
+        $nextTitle = 'Next step: pay at the spa';
+        $nextText = 'No payment is needed now. Please pay ' . bv_mail_money($total) . ' at the spa on your appointment day. Arrive about 10 minutes early and give your booking code. Our team will confirm your booking, and you will get another email as soon as it is confirmed.';
     } else {
         $nextTitle = 'Next step: we are verifying your payment';
         $nextText = 'We received your payment details (reference ' . $booking['reference'] . '). Our team will check them, and you will get another email as soon as your booking is confirmed.';
@@ -341,9 +348,15 @@ function bv_email_booking_received(array $booking): array
     foreach ($booking['items'] as [$itemName, $lineTotal]) {
         $rows[] = [$itemName, bv_mail_money($lineTotal)];
     }
-    $rows[] = ['Total', bv_mail_money($booking['total'])];
-    $rows[] = ['Down payment', bv_mail_money($booking['down_payment'])];
-    $rows[] = ['Balance at the spa', bv_mail_money($balance)];
+    $rows[] = ['Total', bv_mail_money($total)];
+    if ($isCash) {
+        $rows[] = ['Pay at the spa', bv_mail_money($total)];
+    } elseif ($isFullOnline) {
+        $rows[] = ['Full payment', bv_mail_money($paid)];
+    } else {
+        $rows[] = ['Down payment', bv_mail_money($paid)];
+        $rows[] = ['Balance at the spa', bv_mail_money($balance)];
+    }
 
     $html = bv_email_layout(
         'Thank you, ' . $firstName . '.',
@@ -358,11 +371,18 @@ function bv_email_booking_received(array $booking): array
           . "Booking code: {$booking['code']}\n"
           . "Date: $when at $time\n"
           . "Guests: {$booking['guests']}\n"
-          . 'Total: ' . bv_mail_money($booking['total']) . "\n"
-          . 'Down payment: ' . bv_mail_money($booking['down_payment']) . "\n\n"
-          . "$nextTitle\n$nextText\n\n"
-          . "Track your booking (use this email address): $trackUrl\n\n"
-          . $spa['address'] . "\n" . $spa['hours'] . ' - ' . $spa['phone'] . "\n";
+          . 'Total: ' . bv_mail_money($total) . "\n";
+    if ($isCash) {
+        $text .= 'Pay at the spa: ' . bv_mail_money($total) . "\n";
+    } elseif ($isFullOnline) {
+        $text .= 'Full payment: ' . bv_mail_money($paid) . "\n";
+    } else {
+        $text .= 'Down payment: ' . bv_mail_money($paid) . "\n"
+               . 'Balance at the spa: ' . bv_mail_money($balance) . "\n";
+    }
+    $text .= "\n$nextTitle\n$nextText\n\n"
+           . "Track your booking (use this email address): $trackUrl\n\n"
+           . $spa['address'] . "\n" . $spa['hours'] . ' - ' . $spa['phone'] . "\n";
 
     return ['Your booking request ' . $booking['code'] . ' - Bella Vista Oasis Spa', $html, $text];
 }
