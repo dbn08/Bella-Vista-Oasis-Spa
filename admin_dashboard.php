@@ -1289,7 +1289,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             <h1>Good day, <?= bv_h($adminName) ?>.</h1>
             <p><?= bv_h($todayLabel) ?> · <span class="live-dot"></span>Live overview</p>
         </div>
-        <button class="btn" type="button" data-new-appt>+ New booking</button>
+        <a class="btn" href="book.php?walkin=1">+ New booking</a>
     </div>
 
     <section class="stats">
@@ -1354,7 +1354,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             <h1>Appointments</h1>
             <p><?= $totalRows ?> record<?= $totalRows === 1 ? '' : 's' ?></p>
         </div>
-        <button class="btn" type="button" data-new-appt>+ New booking</button>
+        <a class="btn" href="book.php?walkin=1">+ New booking</a>
     </div>
 
     <form class="filters" method="get">
