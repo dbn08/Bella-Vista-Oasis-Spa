@@ -8,13 +8,17 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// Walk-in booking made by a logged-in admin from the dashboard (the only way to book "Pay at the store").
+$walkin = !empty($_POST['walkin']) && !empty($_SESSION['admin_id']);
+
 function fail_booking(string $msg, int $step = 1, string $field = ''): void
 {
+    global $walkin;
     $_SESSION['booking_error']       = $msg;
     $_SESSION['booking_error_step']  = $step;
     $_SESSION['booking_error_field'] = $field;
     $_SESSION['booking_old']         = $_POST;
-    header('Location: book.php');
+    header('Location: book.php' . ($walkin ? '?walkin=1' : ''));
     exit;
 }
 
@@ -266,7 +270,8 @@ $provider = strtolower(trim((string)($_POST['payment_provider'] ?? '')));
 $plan     = strtolower(trim((string)($_POST['payment_plan'] ?? 'downpayment')));
 $refNo    = trim((string)($_POST['reference_no'] ?? ''));
 
-if (!in_array($method, ['cash', 'ewallet', 'bank'], true)) {
+// Online bookings must be paid by e-wallet or online banking. "Pay at the store" is only available to the admin (walk-ins).
+if (!in_array($method, $walkin ? ['cash', 'ewallet', 'bank'] : ['ewallet', 'bank'], true)) {
     fail_booking('Please select a payment method.', 4, 'payment_method');
 }
 
@@ -441,7 +446,7 @@ try {
         $provider,$plan,
         $payStatus,$amountDue,
         $refNo,$proofRelPath,
-        'Pending',
+        ($walkin && $method === 'cash') ? 'Confirmed' : 'Pending',
     ]);
 
     $appointmentId = (int)$pdo->lastInsertId();
@@ -501,6 +506,13 @@ try {
 } catch (Throwable $e) {
     $mailError =$e->getMessage();
     error_log("save_booking mail exception for {$bookingCode}: " . $mailError);
+}
+
+if ($walkin) {
+    // Walk-in: go back to the admin dashboard instead of the customer tracking page.
+    $_SESSION['flash'] = [$mailSent ? 'success' : 'error', 'Booking ' . $bookingCode . ' created.' . ($mailSent ? '' : ' Confirmation email was not sent.')];
+    header('Location: admin_dashboard.php?tab=appointments');
+    exit;
 }
 
 $_SESSION['last_booking_code'] =$bookingCode;
