@@ -456,6 +456,7 @@ $bookingConfig = [
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f4033">
 <title>Book an Appointment | Bella Vista Oasis Spa</title>
 <link rel="stylesheet" href="assets/style.css">
 <style>
@@ -491,11 +492,13 @@ $bookingConfig = [
 .booking-head h2 { margin: 0; font-size: 32px; line-height: 1.1; }
 #stepper { scroll-margin-top: calc(var(--hdr-h) + 16px); }
 @media (max-width: 900px) {
-    .booking-layout { grid-template-columns: 1fr !important; }
+    /* minmax(0, 1fr), not 1fr: plain 1fr lets the wide card sliders push the page wider than the screen,
+       which is what made phones zoom out. */
+    .booking-layout { grid-template-columns: minmax(0, 1fr) !important; }
     .booking-aside { position: static !important; height: auto !important; overflow: visible !important; }
 }
 
-.stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 0; margin: 0; padding: 11px 24px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
+.stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 0; margin: 0; padding: 11px 24px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
 .stepper li { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; color: var(--bv-muted-soft); cursor: pointer; user-select: none; transition: color .15s; }
 .stepper li:hover { color: var(--bv-ink); }
 .stepper li::before { content: ""; width: 8px; height: 8px; border: 1.5px solid #b8aa9a; border-radius: 50%; }
@@ -679,7 +682,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .addon-qty-btn:disabled { opacity: .35; cursor: not-allowed; }
 .addon-qty-val { min-width: 22px; text-align: center; font-weight: 700; font-size: 13px; color: var(--bv-ink); user-select: none; }
 
-.datetime-layout { display: grid; grid-template-columns: minmax(290px, 350px) minmax(290px, 410px); gap: 20px; }
+.datetime-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); max-width: 780px; gap: 20px; }
 .datetime-card { display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--bv-line); border-radius: var(--bv-radius-card); background: var(--bv-card); }
 .datetime-card-head { display: flex; align-items: center; justify-content: space-between; height: 38px; margin-bottom: 12px; }
 .datetime-card-head h4 { margin: 0; font-size: 22px; }
@@ -707,7 +710,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .legend-swatch { width: 11px; height: 11px; border: 1px solid var(--bv-line-strong); border-radius: 3px; }
 .legend-swatch.is-selected { background: var(--bv-brown); border-color: var(--bv-brown); }
 .legend-swatch.is-booked { background: #f4efe9; }
-@media (max-width: 900px) { .datetime-layout { grid-template-columns: 1fr; } }
 
 .pay-label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 .pay-select { position: relative; margin-bottom: 16px; }
@@ -818,10 +820,184 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .prov-info dt { color: var(--bv-muted); }
 .pay-amounts span { margin-bottom: 4px; }
 .pay-option small { display: block; margin-top: 2px; color: var(--bv-muted); line-height: 1.4; }
-@media (max-width: 700px) {
-    .stepper { flex-wrap: nowrap; justify-content: flex-start; gap: 0; overflow-x: auto; scrollbar-width: none; }
-    .stepper li { flex-shrink: 0; }
-    .booking-head h2 { font-size: 28px; }
+/* =====================================================================
+   RESPONSIVE DESIGN (RWD)
+   Breakpoints: 1400+ big desktop | 901-1399 desktop | 761-900 tablet | <=760 phone | <=380 small phone
+   ===================================================================== */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* The closed room drawer is parked off-screen, but its shadow used to leak onto the right edge of the page. */
+.room-drawer:not(.is-open) { box-shadow: none; }
+body.booking-page { overflow-x: hidden; }
+
+/* A grid/flex child can never be narrower than its content unless min-width is 0.
+   This stops the card sliders and the stepper from stretching the page. */
+.booking-layout > *, .booking-form-wrap, .booking-head, .step-panel, .slider, .choice-panel,
+.datetime-layout > *, .compact-step-wrap, .pay-box, .pay-detail, .prov-panel > * { min-width: 0; }
+
+/* No 300ms tap delay and no accidental double-tap zoom on buttons and controls */
+.booking-page :is(button, a, label, select, summary, .calendar-day, .time-slot, .choice-card) { touch-action: manipulation; }
+.booking-page :is(button, .choice-tab, .stepper li, .bv-btn, .choice-btn) { -webkit-tap-highlight-color: rgba(100, 133, 104, .18); }
+
+.hide-sm { display: inline; }
+.choice-list { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+
+/* ---------- Big desktop: keep the form centered instead of stretching edge to edge ---------- */
+@media (min-width: 1400px) {
+    .booking-form-wrap { padding-inline: max(44px, calc((100% - 1180px) / 2)) !important; }
+}
+
+/* ---------- Touch devices: no "stuck" hover state after a tap ---------- */
+@media (hover: none) {
+    .choice-card:hover:not(.selected) { transform: none; border-color: rgba(90, 64, 48, .55); }
+    .booking-page .choice-card:hover:not(.selected) { box-shadow: none !important; }
+    .booking-page .choice-card:hover:not(.selected) .choice-btn { background: var(--sage-100, #eaf0e7) !important; color: var(--sage-700, #4f6b55) !important; }
+}
+
+/* ---------- Tablet: keep the 5 steps on one line ---------- */
+@media (min-width: 761px) and (max-width: 1100px) {
+    .stepper { padding: 10px 18px; }
+    .stepper li { gap: 6px; font-size: 12.5px; }
+    .stepper li:not(:last-child)::after { margin: 0 2px 0 6px; }
+}
+
+/* ---------- Tablet and phone: the header nav must stay visible ----------
+   assets/style.css hides .nav-links under 760px and expects a hamburger button,
+   but this page's header has none, so the links used to disappear on phones. */
+@media (max-width: 760px) {
+    .site-header { height: auto !important; min-height: 0 !important; padding: 8px 14px !important; gap: 10px; flex-wrap: nowrap; }
+    .site-header .brand { gap: 8px; min-width: 0; min-height: 44px; font-size: 15px; letter-spacing: .14em; }
+    .site-header .brand small { margin-top: 3px; font-size: 9px; letter-spacing: .3em; }
+    .site-header .brand-mark { width: 46px; height: 32px; }
+    .site-header .nav-links { display: flex !important; position: static !important; flex-direction: row; align-items: center; gap: 14px; flex-shrink: 0; padding: 0; border: 0; background: none; font-size: 13px; letter-spacing: .02em; }
+    .site-header .nav-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+    .site-header .menu-toggle { display: none !important; }
+}
+@media (max-width: 520px) { .hide-sm { display: none; } }
+
+/* ---------- Phone ---------- */
+@media (max-width: 760px) {
+    :root { --bv-gutter: 16px; --bv-btn-height: 48px; }
+
+    /* Intro panel: short banner, so the form starts right away */
+    .booking-aside { padding: 30px 22px 32px !important; }
+    .booking-aside .eyebrow { margin: 0 0 16px; font-size: 11px; line-height: 1.5; letter-spacing: .26em; }
+    .booking-aside h1 { margin: 0 0 18px !important; font-size: 30px !important; line-height: 1.2 !important; }
+    .booking-aside p:not(.eyebrow) { margin: 0; max-width: 34ch; font-size: 14.5px; line-height: 1.7; }
+    .booking-aside .aside-detail { display: none; }
+
+    html { scroll-padding-bottom: 96px; } /* keeps focused / scrolled-to fields above the floating summary bar */
+    .booking-form-wrap { padding: 20px var(--bv-gutter) 120px !important; }
+    .booking-head { gap: 12px; margin-bottom: 20px; }
+    .booking-head h2 { font-size: 26px; }
+    #stepper { scroll-margin-top: calc(var(--hdr-h) + 8px); }
+
+    /* Stepper: current step shows its name, the other steps collapse to dots */
+    .stepper { flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 4px 10px; overflow-x: auto; scrollbar-width: none; }
+    .stepper::-webkit-scrollbar { display: none; }
+    .stepper li { flex: 0 0 auto; min-height: 40px; padding: 0 8px; }
+    .stepper li:not(:last-child)::after { display: none !important; }
+    .stepper li:not(.active) { gap: 0; font-size: 0; }
+    .stepper li:not(.active)::before { width: 10px; height: 10px; }
+
+    .step-head { align-items: flex-start; margin-bottom: 14px; }
+    .step-head h3 { font-size: 24px; }
+    .step-head.is-second { margin-top: 36px; }
+
+    /* Category tabs: swipe sideways, each tab is a proper tap target */
+    .choice-tabs { position: relative; flex-wrap: nowrap; gap: 0; margin-inline: calc(var(--bv-gutter) * -1); padding-inline: var(--bv-gutter); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+    .choice-tabs::-webkit-scrollbar { display: none; }
+    .choice-tab { flex: 0 0 auto; min-height: 44px; margin-bottom: 0; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+
+    /* Card sliders: swipe, with a peek of the next card. Arrow buttons are not needed on touch. */
+    .slider-btn { display: none; }
+    .choice-list { gap: 12px; margin-inline: calc(var(--bv-gutter) * -1); padding: 8px var(--bv-gutter) 14px; scroll-padding-inline: var(--bv-gutter); }
+    .choice-card { flex: 0 0 min(78%, 285px); height: 400px; }
+    .choice-card .choice-btn { height: 40px !important; min-height: 40px !important; padding: 0 16px !important; font-size: 11px !important; }
+    .variant-pill { height: 40px; }
+    .guest-dd-trigger { min-height: 40px; font-size: 13px; }
+    .guest-dd-menu { max-height: 200px; }
+    .guest-dd-item { padding: 10px; font-size: 14px; }
+    .guest-dd-item input { width: 20px; height: 20px; flex-shrink: 0; }
+
+    .selected-room-pill { width: 100%; justify-content: space-between; padding: 8px 8px 8px 14px; border-radius: 16px; }
+    .selected-room-pill button { min-height: 36px; padding: 0 14px; }
+
+    .addon-dropdown-wrap { max-width: none; margin-top: 24px; }
+    .addon-trigger { min-height: 48px; }
+    .addon-item { padding: 10px 8px; }
+    .addon-qty-btn { width: 36px; height: 36px; font-size: 18px; }
+    .addon-qty-val { min-width: 26px; font-size: 15px; }
+
+    /* Date and time */
+    .datetime-layout { gap: 14px; }
+    .datetime-card { padding: 14px; }
+    .calendar-nav { width: 40px; height: 40px; }
+    .calendar-select { font-size: 18px; }
+    .calendar-weekdays, .calendar-days { gap: 2px; }
+    .calendar-days { grid-auto-rows: 42px; }
+    .calendar-day { width: 100%; max-width: 42px; justify-self: center; font-size: 15px; }
+    .time-grid { gap: 8px; }
+    .time-slot > span { min-height: 48px; }
+    .time-legend { flex-wrap: wrap; gap: 6px 14px; }
+
+    /* Payment */
+    .pay-trigger { min-height: 48px; }
+    .pay-options { position: static; margin-top: 6px; } /* opens in the page flow, so the floating summary bar can never cover an option */
+    .pay-option { padding: 12px 10px; }
+    .pay-box { padding: 14px; }
+    .pay-mode-group { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .pay-mode-pill { min-height: 56px; padding: 12px; }
+    .pay-amounts:not(.is-single) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .pay-amounts div { padding: 12px; }
+    .pay-amounts strong { font-size: 18px; }
+    .prov-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .prov-row { min-height: 52px; }
+    .prov-panel { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; }
+    .prov-panel > div:first-child { display: flex; justify-content: center; }
+    .pay-qr { width: 180px; height: 180px; max-width: 100%; }
+    .prov-info dl > div { flex-wrap: wrap; gap: 4px 12px; }
+    .prov-info dd { flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+    .prov-amount, .pay-where div { flex-wrap: wrap; gap: 4px 12px; }
+    .copy-btn { height: 36px; padding: 0 14px; font-size: 12px; }
+    .file-drop { padding: 20px 14px; }
+
+    /* Review and policies */
+    .review-box { padding: 6px 14px; }
+    .review-box div { flex-direction: column; gap: 2px; padding: 10px 0; }
+    .review-box dd { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+    .policy-box { padding: 16px; }
+    .terms-check-row { align-items: flex-start; padding: 14px; }
+    .terms-check-row input { flex-shrink: 0; width: 22px; height: 22px; margin-top: 1px; }
+
+    /* Back / Next buttons share the row evenly and are easy to hit */
+    .step-nav { gap: 10px; margin-top: 20px; }
+    .step-nav .bv-btn { flex: 1 1 0; width: auto; min-width: 0; height: 48px; font-size: 13px; }
+    .step-nav #backBtn { margin-right: 0; }
+
+    /* Booking summary becomes a bottom bar (and is not draggable on phones) */
+    .summary-card { left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; width: auto !important; max-width: none !important; }
+    .summary-head { min-height: 56px; padding: 8px 10px 8px 14px; cursor: pointer; touch-action: auto !important; }
+    .summary-head > span:first-child { display: none; }
+    .summary-toggle { width: 40px; height: 40px; }
+    .summary-body { max-height: 55vh; max-height: 55dvh; }
+
+    /* Room details: bottom sheet instead of a side panel */
+    .room-drawer { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 88vh; max-height: 88dvh; gap: 16px; padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border-left: 0; border-top: 1px solid var(--bv-line); border-radius: 22px 22px 0 0; box-shadow: 0 -16px 40px rgba(32, 20, 12, .25); transform: translateY(100%); }
+    .room-drawer.is-open { transform: translateY(0); }
+    .room-drawer-close { width: 42px; height: 42px; flex-shrink: 0; }
+    .guest-family-select { height: 48px; }
+}
+
+/* ---------- Small phones (iPhone SE, 320-380px) ---------- */
+@media (max-width: 380px) {
+    :root { --bv-gutter: 12px; }
+    .site-header .brand { font-size: 14px; letter-spacing: .1em; }
+    .site-header .nav-links { gap: 8px; }
+    .stepper { padding: 4px 4px; }
+    .stepper li { padding: 0 7px; }
+    .stepper li.active { gap: 5px; font-size: 11.5px; letter-spacing: -.01em; }
+    .pay-amounts:not(.is-single) { grid-template-columns: minmax(0, 1fr); }
+    .choice-card { flex-basis: 82%; }
 }
 </style>
 </head>
@@ -830,7 +1006,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 <?php if (!$preview): ?>
 <header class="site-header">
     <a class="brand" href="index.php"><span class="brand-mark">✦</span><span>BELLA VISTA <small>OASIS SPA</small></span></a>
-    <nav class="nav-links"><a href="track.php">Track my booking</a><a href="index.php">← Back to website</a></nav>
+    <nav class="nav-links"><a href="track.php" aria-label="Track my booking">Track<span class="hide-sm"> my booking</span></a><a href="index.php" aria-label="Back to website">← Back<span class="hide-sm"> to website</span></a></nav>
 </header>
 <?php endif; ?>
 
@@ -1150,7 +1326,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 
                 <div class="pay-fields-wrap" id="payFields" hidden>
                     <div class="form-grid">
-                        <label class="full">Reference number<input type="text" name="reference_no" id="reference_no" maxlength="25" placeholder="e.g. 1234567890123"><small class="field-error" id="refError"></small></label>
                         <div class="full">
                             <label class="file-drop" id="fileDrop" for="proof_image">
                                 <strong id="fileTitle">Upload proof of payment</strong><br>
@@ -1274,7 +1449,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
 
     const guestsInput = byId('guests'), familySelect = byId('familyGuestsSelect'), dateInput = byId('appointment_date');
     const nameInput = byId('customer_name'), emailInput = byId('email'), phoneInput = byId('phone');
-    const paymentMethodInput = byId('payment_method'), paymentProviderInput = byId('payment_provider'), paymentPlanInput = byId('payment_plan'), referenceInput = byId('reference_no'), proofInput = byId('proof_image');
+    const paymentMethodInput = byId('payment_method'), paymentProviderInput = byId('payment_provider'), paymentPlanInput = byId('payment_plan'), proofInput = byId('proof_image');
 
     let currentStep = 1, currentTotal = 0, currentRoomFee = 0, currentStayMins = 0, currentRoomRate = 0;
     const guestPicks = { 1: new Set() }, activeCards = new Set();
@@ -1839,7 +2014,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         document.querySelectorAll('.prov-row').forEach(r => r.classList.toggle('selected', r.querySelector('input').checked));
         document.querySelectorAll('.prov-panel').forEach(p => p.hidden = !(prov && p.dataset.method === m && p.dataset.provider === prov.value));
 
-        byId('payFields').hidden = !online; referenceInput.disabled = !online; proofInput.disabled = !online;
+        byId('payFields').hidden = !online; proofInput.disabled = !online;
     }
 
     proofInput.addEventListener('change', () => {
@@ -1849,13 +2024,11 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         if (f) byId('proofError').textContent = '';
     });
 
-    referenceInput.addEventListener('input', () => {
-        if (referenceInput.value.trim().length >= 4) byId('refError').textContent = '';
-    });
-
     document.querySelectorAll('.choice-tab').forEach(tab => tab.addEventListener('click', () => {
         document.querySelectorAll('.choice-tab').forEach(t => t.classList.toggle('active', t === tab));
         document.querySelectorAll('.choice-panel').forEach(p => p.classList.toggle('active', p.id === tab.dataset.panel));
+        const bar = tab.parentElement;
+        if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
         refreshSliders();
     }));
 
@@ -1882,6 +2055,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     (function enableSummaryDrag() {
         const card = byId('summaryCard'), handle = byId('summaryHandle');
         if (!card || !handle) return;
+        const phoneMq = window.matchMedia('(max-width: 760px)');
         let dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
         handle.style.touchAction = 'none';
 
@@ -1894,6 +2068,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         };
 
         handle.addEventListener('pointerdown', e => {
+            if (phoneMq.matches) return; // on phones the summary is a fixed bottom bar, not draggable
             if (e.target.closest('.summary-toggle')) return;
             const r = card.getBoundingClientRect();
             dragging = true;
@@ -1912,6 +2087,10 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         const stop = () => { dragging = false; handle.style.cursor = 'grab'; };
         handle.addEventListener('pointerup', stop);
         handle.addEventListener('pointercancel', stop);
+        handle.addEventListener('click', e => {
+            if (!phoneMq.matches || e.target.closest('.summary-toggle')) return;
+            byId('summaryToggle').click(); // phones: tap anywhere on the bar to open / close the summary
+        });
         byId('summaryToggle').addEventListener('click', () => setTimeout(clamp, 0));
         window.addEventListener('resize', clamp);
     })();
@@ -1989,7 +2168,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 const prov = Array.from(document.querySelectorAll('.prov-row input')).find(r => r.checked && r.dataset.method === m);
                 if (!prov) { byId('provError_' + m).textContent = 'Please choose a provider.'; return false; }
                 byId('provError_' + m).textContent = '';
-                if (!/^[A-Za-z0-9-]{4,25}$/.test(referenceInput.value.trim())) { byId('refError').textContent = 'Enter a valid reference number (4–25 characters).'; return false; }
                 if (!proofInput.files.length) { byId('proofError').textContent = 'Please upload proof of payment.'; return false; }
             }
             return true;
@@ -2147,7 +2325,6 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             if (planRadio) { planRadio.checked = true; planRadio.dispatchEvent(new Event('change')); }
             const provRadio = Array.from(document.querySelectorAll('.prov-row input')).find(r => r.dataset.method === method && r.value === val('payment_provider'));
             if (provRadio) { provRadio.checked = true; provRadio.dispatchEvent(new Event('change')); }
-            referenceInput.value = val('reference_no');
         }
         updateSummary();
 
