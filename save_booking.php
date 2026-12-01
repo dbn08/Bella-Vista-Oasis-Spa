@@ -291,9 +291,7 @@ if ($method === 'cash') {$provider  = null;
     }
     if (!in_array($plan, ['downpayment', 'full'], true)) {$plan = 'downpayment';
     }
-    if (!preg_match('/^[A-Za-z0-9-]{4,25}$/',$refNo)) {
-        fail_booking('Please enter a valid payment reference number (4–25 characters).', 4, 'reference_no');
-    }
+    $refNo = null; // reference number is no longer asked; proof of payment is enough
     if (empty($_FILES['proof_image']) || ($_FILES['proof_image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         fail_booking('Please upload your proof of payment screenshot or receipt.', 4, 'proof_image');
     }
