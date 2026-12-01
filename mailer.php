@@ -57,7 +57,7 @@ function bv_spa_info(): array
     return [
         // <<<<<< PALITAN DITO #4: totoong address ng spa
         'address' => 'Bella Vista Oasis Spa front desk (add your street address here)',
-        'hours'   => 'Tuesday to Sunday, 9:00 AM to 5:30 PM',
+        'hours'   => 'Tuesday to Sunday, 9:00 AM to 6:30 PM',
         // <<<<<< PALITAN DITO #5: totoong contact number ng spa
         'phone'   => '09765142518',
     ];
