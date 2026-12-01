@@ -2233,11 +2233,41 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             for (let s = currentStep; s < target; s++) {
                 if (!(await isStepValid(s))) return;
             }
+            if (target >= 3 && !(await slotStillFree())) { slotLost(); return; }
             goToStep(target);
         });
     });
 
-    byId('nextBtn').addEventListener('click', async () => { if (await isStepValid(currentStep)) goToStep(currentStep + 1); });
+    // Re-checks the chosen time against the server. A network hiccup never blocks the guest
+    // (save_booking.php still does the final check); only a confirmed "booked" counts as lost.
+    async function slotStillFree() {
+        const t = document.querySelector('input[name="appointment_time"]:checked');
+        if (!dateInput.value || !t) return true;
+        let r = await loadSlotsForDate(dateInput.value, t.value);
+        if (r.stale) r = await loadSlotsForDate(dateInput.value, t.value);
+        if (r.stale || r.failed) return true;
+        return !r.booked.includes(normTime(t.value));
+    }
+
+    // The chosen time was taken by someone else: show it as booked right away on the Date & Time step.
+    function slotLost() {
+        document.querySelector('.alert.error')?.remove();
+        goToStep(2);
+        byId('timeError').textContent = 'That time slot was just booked. Please select another.';
+        byId('sumTime').textContent = '—';
+    }
+
+    // While the guest is on steps 3-5, keep checking so a taken slot is shown immediately
+    setInterval(async () => {
+        if (currentStep < 3 || document.hidden) return;
+        if (!(await slotStillFree())) slotLost();
+    }, 15000);
+
+    byId('nextBtn').addEventListener('click', async () => {
+        if (!(await isStepValid(currentStep))) return;
+        if (currentStep >= 3 && !(await slotStillFree())) { slotLost(); return; }
+        goToStep(currentStep + 1);
+    });
     byId('backBtn').addEventListener('click', () => goToStep(currentStep - 1));
 
     byId('terms').addEventListener('change', () => {
@@ -2247,12 +2277,17 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         }
     });
 
-    byId('bookingForm').addEventListener('submit', e => {
+    byId('bookingForm').addEventListener('submit', async e => {
+        e.preventDefault();
         if (!byId('terms').checked) {
-            e.preventDefault();
             byId('termsError').textContent = 'Please agree to the booking policies above.';
             byId('termsError').hidden = false;
+            return;
         }
+        const btn = byId('submitBtn');
+        btn.disabled = true;
+        if (!(await slotStillFree())) { btn.disabled = false; slotLost(); return; }
+        e.target.submit(); // programmatic submit does not fire this handler again
     });
 
     async function restoreAfterServerError() {
