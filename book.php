@@ -755,6 +755,21 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .file-drop { display: block; padding: 16px; border: 1.5px dashed #cdbfae; border-radius: 14px; background: var(--bv-cream); text-align: center; cursor: pointer; }
 .file-drop input { display: none; }
 .file-drop.has-file { border-style: solid; border-color: var(--bv-green); background: var(--bv-green-soft); }
+.file-illus { display: block; width: 150px; max-width: 70%; height: auto; margin: 0 auto 10px; overflow: visible; }
+.file-illus .fi-blob { fill: var(--bv-sand); opacity: .75; }
+.file-illus .fi-card { fill: none; stroke: #d3c6b4; stroke-width: 1.5; stroke-dasharray: 4 3.5; opacity: .75; }
+.file-illus .fi-front { fill: var(--bv-card); stroke: #c9baa6; opacity: .95; }
+.file-illus .fi-disc { fill: var(--bv-sand); }
+.file-illus .fi-plus path { fill: none; stroke: var(--bv-muted-soft); stroke-width: 4.5; stroke-linecap: round; opacity: .6; }
+.file-illus .fi-check { display: none; fill: none; stroke: var(--bv-green); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.file-illus .fi-dot { fill: #c9baa6; opacity: .8; }
+.file-illus .fi-ring { fill: none; stroke: #fff; stroke-width: 1.8; opacity: .9; }
+.file-illus .fi-spark { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; opacity: .9; }
+.file-drop:hover .fi-disc { fill: #e6dccd; }
+.file-drop.has-file .fi-disc { fill: #cfe0cc; }
+.file-drop.has-file .fi-plus { display: none; }
+.file-drop.has-file .fi-check { display: block; }
+.file-drop.has-file .fi-front { stroke: var(--bv-green); }
 
 .summary-card { position: fixed; right: 24px; bottom: 24px; z-index: 1000; width: 325px; max-width: calc(100vw - 24px); border: 1px solid #eadfce; border-radius: var(--bv-radius-card); background: var(--bv-cream); box-shadow: 0 18px 40px rgba(63, 45, 32, .22); }
 .summary-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: grab; user-select: none; }
@@ -1328,6 +1343,21 @@ body.booking-page { overflow-x: hidden; }
                     <div class="form-grid">
                         <div class="full">
                             <label class="file-drop" id="fileDrop" for="proof_image">
+                                <svg class="file-illus" viewBox="0 0 160 108" aria-hidden="true" focusable="false">
+                                    <rect class="fi-blob" x="8" y="50" width="64" height="38" rx="19"/>
+                                    <rect class="fi-blob" x="90" y="24" width="62" height="34" rx="17"/>
+                                    <rect class="fi-blob" x="88" y="56" width="66" height="34" rx="17"/>
+                                    <rect class="fi-card" x="48" y="12" width="60" height="82" rx="7" transform="rotate(-7 78 53)"/>
+                                    <rect class="fi-card" x="52" y="12" width="60" height="82" rx="7" transform="rotate(7 82 53)"/>
+                                    <rect class="fi-card fi-front" x="50" y="8" width="60" height="88" rx="8"/>
+                                    <circle class="fi-disc" cx="80" cy="52" r="18"/>
+                                    <g class="fi-plus"><path d="M71 52h18M80 43v18"/></g>
+                                    <path class="fi-check" d="M71 53l6.5 6.5L90 45"/>
+                                    <circle class="fi-dot" cx="24" cy="38" r="2"/>
+                                    <circle class="fi-ring" cx="28" cy="70" r="3"/>
+                                    <path class="fi-spark" d="M136 74h8M140 70v8"/>
+                                    <circle class="fi-dot" cx="128" cy="96" r="2.2"/>
+                                </svg>
                                 <strong id="fileTitle">Upload proof of payment</strong><br>
                                 <small>JPG, PNG, WEBP or PDF · max 5 MB</small>
                                 <input type="file" name="proof_image" id="proof_image" accept="image/jpeg,image/png,image/webp,application/pdf">
