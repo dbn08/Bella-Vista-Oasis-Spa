@@ -69,6 +69,17 @@ bv_ensure_col($pdo, 'rooms', 'amenities', "TEXT NULL");
 bv_ensure_col($pdo, 'appointments', 'room_id', "INT NULL");
 bv_ensure_col($pdo, 'appointments', 'payment_plan', "VARCHAR(30) DEFAULT 'downpayment'");
 bv_ensure_col($pdo, 'appointment_items', 'guest_no', "INT NULL");
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS package_variants (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        package_id INT NOT NULL,
+        guests INT NOT NULL,
+        price DECIMAL(10,2) NOT NULL,
+        UNIQUE KEY uq_package_guests (package_id, guests)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+} catch (Throwable $e) {
+    error_log('package_variants table: ' . $e->getMessage());
+}
 
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(16));
@@ -724,14 +735,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($iname === '' || mb_strlen($iname) > 120) { bv_flash('error', 'Enter a name (max 120 chars).'); bv_back($back); }
             if (mb_strlen($desc) > 1000) { bv_flash('error', 'Description max 1000 chars.'); bv_back($back); }
             if ($kind !== 'addon' && (!$dur || $dur < 5 || $dur > 600)) { bv_flash('error', 'Duration must be 5 to 600 mins.'); bv_back($back); }
-            if ($price === false || $price < 0 || $price > 1000000) { bv_flash('error', 'Enter a valid price.'); bv_back($back); }
+            if ($kind !== 'package' && ($price === false || $price < 0 || $price > 1000000)) { bv_flash('error', 'Enter a valid price.'); bv_back($back); }
 
             $cat = strtolower(trim((string)($_POST['category'] ?? 'massage')));
             if ($kind === 'service' && !isset($serviceCategories[$cat])) { bv_flash('error', 'Choose a valid category.'); bv_back($back); }
             $rtype = strtolower(trim((string)($_POST['room_type'] ?? 'all')));
             if ($kind === 'package' && !isset($packageRoomTypes[$rtype])) { bv_flash('error', 'Choose a valid room type.'); bv_back($back); }
-            $pmax = filter_var($_POST['max_guests'] ?? 1, FILTER_VALIDATE_INT);
-            if ($kind === 'package' && (!$pmax || $pmax < 1 || $pmax > BV_MAX_GUESTS)) { bv_flash('error', 'Package guests must be 1 to ' . BV_MAX_GUESTS . '.'); bv_back($back); }
+            /* Packages: one price per number of guests (e.g. 4 guests = 2,499 / 6 guests = 3,499) */
+            $pvariants = [];
+            $pmax = 1;
+            if ($kind === 'package') {
+                $vg = (array)($_POST['variant_guests'] ?? []);
+                $vp = (array)($_POST['variant_price'] ?? []);
+                $seenG = [];
+                foreach ($vg as $i => $gRaw) {
+                    $pRaw = $vp[$i] ?? '';
+                    if (trim((string)$gRaw) === '' && trim((string)$pRaw) === '') continue;
+                    $g  = filter_var($gRaw, FILTER_VALIDATE_INT);
+                    $pr = filter_var($pRaw, FILTER_VALIDATE_FLOAT);
+                    if (!$g || $g < 1 || $g > BV_MAX_GUESTS) { bv_flash('error', 'Number of guests must be 1 to ' . BV_MAX_GUESTS . '.'); bv_back($back); }
+                    if ($pr === false || $pr < 0 || $pr > 1000000) { bv_flash('error', 'Enter a valid price for ' . $g . ' guest' . ($g > 1 ? 's' : '') . '.'); bv_back($back); }
+                    if (isset($seenG[$g])) { bv_flash('error', 'You entered ' . $g . ' guest' . ($g > 1 ? 's' : '') . ' twice.'); bv_back($back); }
+                    $seenG[$g] = true;
+                    $pvariants[] = [$g, round($pr, 2)];
+                }
+                if (!$pvariants) { bv_flash('error', 'Add at least one price (number of guests + price).'); bv_back($back); }
+                usort($pvariants, fn($a, $b) => $a[0] <=> $b[0]);
+                $price = min(array_column($pvariants, 1));
+                $pmax  = max(array_column($pvariants, 0));
+            }
 
             if ($kind === 'addon') {
                 if ($id) {
@@ -772,6 +804,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $id = (int)$pdo->lastInsertId();
                 $msg = $label . ' added.';
+            }
+            if ($kind === 'package') {
+                $pdo->beginTransaction();
+                $pdo->prepare('DELETE FROM package_variants WHERE package_id = ?')->execute([$id]);
+                $insV = $pdo->prepare('INSERT INTO package_variants (package_id, guests, price) VALUES (?,?,?)');
+                foreach ($pvariants as $pv) $insV->execute([$id, $pv[0], $pv[1]]);
+                $pdo->commit();
             }
             try {
                 $path = bv_save_image($table, $id, $_FILES['image'] ?? ['error' => UPLOAD_ERR_NO_FILE], $old);
@@ -880,6 +919,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $validTabs = ['overview', 'appointments', 'rooms', 'services', 'packages', 'addons', 'payments', 'admins', 'preview'];
 $tab = in_array($_GET['tab'] ?? '', $validTabs, true) ? $_GET['tab'] : 'overview';
 $fSvcCat = isset($_GET['cat']) && isset($serviceCategories[$_GET['cat']]) ? $_GET['cat'] : 'all';
+/* Spa Packages filter by room type: 'any' = show every group */
+$fPkgRoom = isset($_GET['room']) && isset($packageRoomTypes[$_GET['room']]) ? $_GET['room'] : 'any';
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 
@@ -892,6 +933,12 @@ try {
     $packages = [];
     $hasPackages = false;
 }
+$pkgVariants = [];
+try {
+    foreach ($pdo->query('SELECT package_id, guests, price FROM package_variants ORDER BY package_id, guests')->fetchAll() as $v) {
+        $pkgVariants[(int)$v['package_id']][] = ['guests' => (int)$v['guests'], 'price' => (float)$v['price']];
+    }
+} catch (Throwable $e) {}
 try {
     $rooms = $pdo->query('SELECT * FROM rooms ORDER BY min_guests ASC, price ASC')->fetchAll();
     $hasRooms = true;
@@ -963,7 +1010,7 @@ if ($tab === 'appointments') {
 }
 
 $filterQs = http_build_query(array_filter(['q' => $q, 'status' => $fStatus, 'pay' => $fPay, 'method' => $fMethod, 'date' => $fDate]));
-$backQs = 'tab=' . $tab . ($tab === 'appointments' ? '&' . $filterQs . '&page=' . $page : ($tab === 'services' && $fSvcCat !== 'all' ? '&cat=' . $fSvcCat : ''));
+$backQs = 'tab=' . $tab . ($tab === 'appointments' ? '&' . $filterQs . '&page=' . $page : ($tab === 'services' && $fSvcCat !== 'all' ? '&cat=' . $fSvcCat : ($tab === 'packages' && $fPkgRoom !== 'any' ? '&room=' . $fPkgRoom : '')));
 $todayLabel = date('l, F j, Y');
 
 function bv_badge(string $status): string {
@@ -978,13 +1025,23 @@ function bv_thumb(?string $img, string $fallback): string {
 }
 
 function bv_render_items_table_rows(array $list, string $kind, string $csrf, string $back): void {
-    global $serviceCategories, $packageRoomTypes;
+    global $serviceCategories, $packageRoomTypes, $pkgVariants;
     $icon = $kind === 'package' ? '❀' : '✦';
     foreach ($list as $it) {
+        $vars = [];
+        $priceHtml = '<strong>' . bv_money($it['price']) . '</strong>';
+        if ($kind === 'package') {
+            $vars = $pkgVariants[(int)$it['id']] ?? [['guests' => max(1, (int)($it['max_guests'] ?? 1)), 'price' => (float)$it['price']]];
+            $priceHtml = '';
+            foreach ($vars as $v) {
+                $priceHtml .= '<div><strong>' . bv_money($v['price']) . '</strong> <small style="display:inline">· ' . (int)$v['guests'] . ' guest' . ((int)$v['guests'] > 1 ? 's' : '') . '</small></div>';
+            }
+        }
         $data = [
             'id' => (int)$it['id'], 'kind' => $kind, 'name' => $it['name'], 'description' => $it['description'] ?? '',
             'duration' => (int)$it['duration_minutes'], 'price' => (float)$it['price'], 'active' => (int)$it['active'], 'image' => $it['image'] ?? '',
-            'category' => $it['category'] ?? 'massage', 'room_type' => $it['room_type'] ?? 'all', 'max_guests' => (int)($it['max_guests'] ?? 1)
+            'category' => $it['category'] ?? 'massage', 'room_type' => $it['room_type'] ?? 'all', 'max_guests' => (int)($it['max_guests'] ?? 1),
+            'variants' => $vars
         ];
         $tag = $kind === 'service'
             ? ($serviceCategories[strtolower((string)($it['category'] ?? 'massage'))] ?? 'Massage Services')
@@ -993,7 +1050,7 @@ function bv_render_items_table_rows(array $list, string $kind, string $csrf, str
             <td><div class="thumb">' . bv_thumb($it['image'] ?? '', $icon) . '</div></td>
             <td><strong>' . bv_h($it['name']) . '</strong> <span class="badge b-pending">' . bv_h($tag) . '</span><small class="clamp">' . bv_h($it['description'] ?? '') . '</small></td>
             <td>' . (int)$it['duration_minutes'] . ' min</td>
-            <td><strong>' . bv_money($it['price']) . '</strong></td>
+            <td>' . $priceHtml . '</td>
             <td>' . ($it['active'] ? '<span class="badge b-confirmed">Active</span>' : '<span class="badge b-cancelled">Hidden</span>') . '</td>
             <td class="right"><div class="actions">
                 <button type="button" class="btn btn-sm" data-item="' . bv_h(json_encode($data, JSON_UNESCAPED_UNICODE)) . '">Edit</button>
@@ -1055,6 +1112,53 @@ function bv_render_categorized_services(array $list, string $activeCat, string $
             echo '<div class="card table-card"><div class="table-wrap"><table class="tbl"><thead><tr>
                 <th>Picture</th><th>Name &amp; description</th><th>Duration</th><th>Price</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody>';
             bv_render_items_table_rows($itemsInCat, 'service', $csrf, $back);
+            echo '</tbody></table></div></div>';
+        }
+        echo '</section>';
+    }
+}
+
+/* Spa Packages grouped by room type (Single Room, Couple Room, Family Lounge, All rooms) */
+function bv_render_categorized_packages(array $list, string $activeRoom, string $csrf, string $back): void {
+    global $packageRoomTypes;
+    $grouped = array_fill_keys(array_keys($packageRoomTypes), []);
+    foreach ($list as $p) {
+        $t = strtolower(trim((string)($p['room_type'] ?? 'all')));
+        if ($t === 'couple') $t = 'couples';
+        if (!isset($grouped[$t])) $t = 'all';
+        $grouped[$t][] = $p;
+    }
+    foreach ($grouped as $k => $g) {
+        usort($g, fn($a, $b) => ((float)$a['price'] <=> (float)$b['price']));
+        $grouped[$k] = $g;
+    }
+
+    echo '<div class="cat-pills" role="tablist">';
+    echo '<a class="cat-pill ' . ($activeRoom === 'any' ? 'active' : '') . '" href="?tab=packages">All Packages <span class="cat-cnt">' . count($list) . '</span></a>';
+    foreach ($packageRoomTypes as $rk => $rv) {
+        $cnt = count($grouped[$rk]);
+        if ($rk === 'all' && $cnt === 0 && $activeRoom !== 'all') continue;
+        echo '<a class="cat-pill ' . ($activeRoom === $rk ? 'active' : '') . '" href="?tab=packages&room=' . bv_h($rk) . '">' . bv_h($rv) . ' <span class="cat-cnt">' . $cnt . '</span></a>';
+    }
+    echo '</div>';
+
+    if (!$list) {
+        echo '<div class="empty-state">No packages yet. Click + Add package to create one.</div>';
+        return;
+    }
+
+    $toShow = $activeRoom === 'any' ? array_keys($packageRoomTypes) : [$activeRoom];
+    foreach ($toShow as $rk) {
+        $inGroup = $grouped[$rk] ?? [];
+        if ($activeRoom === 'any' && $rk === 'all' && !$inGroup) continue;
+        echo '<section class="cat-section">';
+        echo '<div class="cat-head"><h2>' . bv_h($packageRoomTypes[$rk]) . '</h2><span>' . count($inGroup) . ' package' . (count($inGroup) === 1 ? '' : 's') . '</span></div>';
+        if (!$inGroup) {
+            echo '<div class="empty-state">No packages for ' . bv_h($packageRoomTypes[$rk]) . ' yet.</div>';
+        } else {
+            echo '<div class="card table-card"><div class="table-wrap"><table class="tbl"><thead><tr>
+                <th>Picture</th><th>Name &amp; description</th><th>Duration</th><th>Price</th><th>Status</th><th class="right">Actions</th></tr></thead><tbody>';
+            bv_render_items_table_rows($inGroup, 'package', $csrf, $back);
             echo '</tbody></table></div></div>';
         }
         echo '</section>';
@@ -1211,6 +1315,9 @@ dialog::backdrop { background:rgba(63,45,32,.55); }
 .pick span.pr { margin-left:auto; color:var(--muted); font-size:13px; }
 .pick .grp { font-size:11px; letter-spacing:.15em; text-transform:uppercase; color:var(--muted); padding:8px 10px 2px; }
 .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+.var-row { display:grid; grid-template-columns:1fr 1.4fr auto; gap:10px; align-items:center; margin-top:8px; }
+.var-row input { margin-top:0 !important; }
+.var-lbl { display:block; font-size:13px; font-weight:500; }
 .preview { width:90px; height:90px; margin-top:8px; border-radius:50% 50% 12px 12px / 42% 42% 12px 12px; overflow:hidden; background:#efe3d2; }
 .preview img { width:100%; height:100%; object-fit:cover; display:block; }
 
@@ -1694,11 +1801,11 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
         <div>
             <div class="eyebrow">Bundles</div>
             <h1>Spa Packages</h1>
-            <p><?= count($packages) ?> package<?= count($packages) === 1 ? '' : 's' ?></p>
+            <p><?= count($packages) ?> package<?= count($packages) === 1 ? '' : 's' ?> grouped by room type</p>
         </div>
         <?php if ($hasPackages): ?><button class="btn" type="button" data-new-item="package">+ Add package</button><?php endif; ?>
     </div>
-    <?php if ($hasPackages): bv_render_items($packages, 'package', $csrf, $backQs); else: ?>
+    <?php if ($hasPackages): bv_render_categorized_packages($packages, $fPkgRoom, $csrf, $backQs); else: ?>
         <div class="empty-state">The <code>packages</code> table does not exist yet.</div>
     <?php endif; ?>
 <?php endif; ?>
@@ -1841,7 +1948,13 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
         <label id="itemMaxWrap">Max guests<input type="number" name="max_guests" min="1" max="6" value="1"></label>
         <label class="full">Description<textarea name="description" maxlength="1000"></textarea></label>
         <label id="itemDurWrap">Duration (minutes)<input type="number" name="duration" min="5" max="600" step="5" required value="60"></label>
-        <label>Price (₱)<input type="number" name="price" min="0" step="0.01" required></label>
+        <label id="itemPriceWrap">Price (₱)<input type="number" name="price" min="0" step="0.01" required></label>
+        <div class="full" id="itemVarWrap" style="display:none">
+            <span class="var-lbl">Price per number of guests (₱)</span>
+            <div id="varRows"></div>
+            <button type="button" class="btn btn-sm" id="addVarBtn" style="margin-top:10px">+ Add guest option</button>
+            <div class="hint">Example: 4 guests = 2,499 and 6 guests = 3,499. Customers pick the option on the booking page.</div>
+        </div>
         <div class="full" id="itemImgWrap">
             <label>Picture (JPG, PNG or WEBP, max 3 MB)<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
             <div class="preview" id="itemPreview" hidden></div>
@@ -2007,6 +2120,21 @@ const itemDlg = document.getElementById('itemDialog');
 const itf = document.getElementById('itemForm');
 const prev = document.getElementById('itemPreview');
 
+const varRows = document.getElementById('varRows');
+function addVarRow(g, p) {
+    const row = document.createElement('div');
+    row.className = 'var-row';
+    row.innerHTML = '<input type="number" name="variant_guests[]" min="1" max="6" placeholder="Guests" value="' + (g === undefined || g === null ? '' : g) + '">'
+        + '<input type="number" name="variant_price[]" min="0" step="0.01" placeholder="Price" value="' + (p === undefined || p === null ? '' : p) + '">'
+        + '<button type="button" class="btn btn-sm btn-danger var-del" aria-label="Remove">&times;</button>';
+    varRows.appendChild(row);
+}
+document.getElementById('addVarBtn').addEventListener('click', () => addVarRow('', ''));
+varRows.addEventListener('click', e => {
+    const del = e.target.closest('.var-del');
+    if (del && varRows.children.length > 1) del.closest('.var-row').remove();
+});
+
 function openItem(kind, d) {
     itf.reset();
     itf.elements.kind.value = kind;
@@ -2019,7 +2147,15 @@ function openItem(kind, d) {
     document.getElementById('itemImgWrap').style.display = isAddon ? 'none' : '';
     document.getElementById('itemCatWrap').style.display = kind === 'service' ? '' : 'none';
     document.getElementById('itemRoomWrap').style.display = kind === 'package' ? '' : 'none';
-    document.getElementById('itemMaxWrap').style.display = kind === 'package' ? '' : 'none';
+    document.getElementById('itemMaxWrap').style.display = 'none';
+    document.getElementById('itemPriceWrap').style.display = kind === 'package' ? 'none' : '';
+    itf.elements.price.required = kind !== 'package';
+    document.getElementById('itemVarWrap').style.display = kind === 'package' ? '' : 'none';
+    varRows.innerHTML = '';
+    if (kind === 'package') {
+        const vs = (d && d.variants && d.variants.length) ? d.variants : [{ guests: '', price: '' }];
+        vs.forEach(v => addVarRow(v.guests, v.price));
+    }
 
     if (d) {
         itf.elements.item_name.value = d.name;
