@@ -1205,6 +1205,8 @@ form.inline { display:inline; margin:0; }
 .tbl select { font:inherit; font-size:13px; padding:6px 10px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--ink); }
 .thumb { width:58px; height:58px; border-radius:50% 50% 10px 10px / 42% 42% 10px 10px; overflow:hidden; background:linear-gradient(160deg,#f1e6d6,#d8c4a8); display:flex; align-items:center; justify-content:center; color:#a8896a; font-size:20px; }
 .thumb img { width:100%; height:100%; object-fit:cover; }
+.guest-note { margin-top:8px; padding:8px 12px; max-width:260px; border-radius:12px; background:#f6f0e7; border-left:3px solid #b58a52; font-size:12.5px; line-height:1.5; color:var(--ink); overflow-wrap:anywhere; }
+.guest-note b { display:block; margin-bottom:2px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#b58a52; }
 .proof-link { font-size:12.5px; color:var(--green); font-weight:500; }
 
 .badge { display:inline-block; padding:3px 11px; border-radius:999px; font-size:12px; font-weight:500; }
@@ -1454,8 +1456,9 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             $provLabel = $a['payment_provider'] ? ($providers[$pm][$a['payment_provider']] ?? strtoupper($a['payment_provider'])) : '';
         ?>
             <tr>
-                <td><strong><?= bv_h($a['booking_code']) ?></strong><small><?= date('M j, Y', strtotime($a['created_at'])) ?></small></td>
-                <td><strong><?= bv_h($a['customer_name']) ?></strong><small><?= bv_h($a['email']) ?></small><small><?= bv_h($a['phone']) ?></small></td>
+                <td><strong><?= bv_h($a['booking_code']) ?></strong><small title="Date and time the guest made the booking">Booked <?= date('M j, Y', strtotime($a['created_at'])) ?></small><small><?= date('g:i A', strtotime($a['created_at'])) ?></small></td>
+                <td><strong><?= bv_h($a['customer_name']) ?></strong><small><?= bv_h($a['email']) ?></small><small><?= bv_h($a['phone']) ?></small>
+                    <?php if (trim((string)($a['notes'] ?? '')) !== ''): ?><div class="guest-note"><b>Guest note:</b> <?= nl2br(bv_h($a['notes'])) ?></div><?php endif; ?></td>
                 <td>
                     <?php if (!empty($a['room_name'])): ?>
                         <span class="badge b-confirmed" style="margin-bottom:4px;"><?= bv_h($a['room_name']) ?></span><br>
