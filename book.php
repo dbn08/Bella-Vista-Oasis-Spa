@@ -35,7 +35,7 @@ $preview = !empty($_GET['preview']);
 $walkin  = !empty($_GET['walkin']) && !empty($_SESSION['admin_id']);
 $spaInfo = [
     'address' => 'Bella Vista Oasis Spa front desk',
-    'hours'   => 'Tuesday to Sunday, 9:00 AM to 5:30 PM',
+    'hours'   => 'Tuesday to Sunday, 9:00 AM to 6:30 PM',
     'phone'   => '09XX XXX XXXX',
 ];
 $downPayment = ['cash' => 0.00, 'ewallet' => 0.30, 'bank' => 0.30];
@@ -138,7 +138,7 @@ if ($walkin) {
 }
 
 $policies = [
-    ['Operating Hours', 'Tuesday to Sunday, 9:00 AM to 5:30 PM (Closed on Mondays).'],
+    ['Operating Hours', 'Tuesday to Sunday, 9:00 AM to 6:30 PM (Closed on Mondays).'],
     ['Reservation & Confirmation', 'Pending requests are confirmed once verified. Track anytime using your booking code.'],
     ['Cancellation', 'Cancel or reschedule at least 24 hours prior. Late cancellations forfeit reservation fees.'],
     ['Grace Period', 'Slots are held for 15 minutes past your scheduled time.'],
@@ -494,11 +494,17 @@ $bookingConfig = [
 /* Sidebar text: one consistent set of sizes and spacing (headings 36 / 22, body text 15, small label 12) */
 .booking-aside .eyebrow { margin: 0 0 16px !important; font-size: 12px !important; line-height: 1.7 !important; letter-spacing: .3em !important; }
 .booking-aside h1 { margin: 0 0 20px !important; font-size: 36px !important; line-height: 1.15 !important; }
-.booking-aside > p:not(.eyebrow) { margin: 0 !important; font-size: 15px !important; line-height: 1.7 !important; color: #f1e6d6 !important; }
+.booking-aside p:not(.eyebrow) { margin: 0 !important; font-size: 15px !important; line-height: 1.7 !important; color: #f1e6d6 !important; }
 .booking-aside .aside-detail { gap: 16px !important; margin-top: 32px !important; align-items: flex-start !important; }
 .booking-aside .aside-detail > span { flex: 0 0 26px; font-size: 24px !important; line-height: 1.2 !important; }
 .booking-aside .aside-detail strong { margin: 0 0 6px !important; font-size: 22px !important; line-height: 1.2 !important; }
 .booking-aside .aside-detail small { margin: 0 !important; font-size: 15px !important; line-height: 1.6 !important; color: #f1e6d6 !important; }
+/* Sidebar layout: intro at the top, the two features at the bottom, so the content fills the whole panel
+   instead of sitting squeezed together. On short screens the gap shrinks and the panel scrolls. */
+.booking-aside { display: flex; flex-direction: column; justify-content: space-between; gap: 40px; }
+.booking-aside .aside-intro { padding-top: 12px; }
+.booking-aside .aside-details { display: flex; flex-direction: column; gap: 36px; padding-bottom: 12px; }
+.booking-aside .aside-details .aside-detail { margin-top: 0 !important; }
 .booking-form-wrap { max-width: none !important; padding: 28px clamp(20px, 3vw, 44px) 140px !important; font-family: var(--bv-font-body); line-height: 1.5; }
 .booking-form-wrap h3, .booking-form-wrap h4 { font-family: var(--bv-font-display); font-weight: 600; color: var(--bv-ink); }
 .booking-head { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin-bottom: 30px; }
@@ -511,7 +517,7 @@ $bookingConfig = [
     .booking-aside { position: static !important; height: auto !important; overflow: visible !important; }
 }
 
-.stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 0; margin: 0; padding: 11px 24px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
+.stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 0; margin: 0; padding: 11px 24px; list-style: none; background: var(--bv-sand); border-radius: var(--bv-radius-pill); }
 .stepper li { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; color: var(--bv-muted-soft); cursor: pointer; user-select: none; transition: color .15s; }
 .stepper li:hover { color: var(--bv-ink); }
 .stepper li::before { content: ""; width: 8px; height: 8px; border: 1.5px solid #b8aa9a; border-radius: 50%; }
@@ -835,10 +841,6 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .choice-card .choice-facts .fact.price { white-space: nowrap; line-height: 1.1; }
 .choice-card .choice-facts .fact.price small { margin-left: 3px; font-family: var(--bv-font-body); font-size: 11.5px; font-weight: 400; letter-spacing: .02em; opacity: .85; }
 .variant-wrap { grid-column: 1 / -1; order: 3; display: block; margin: 0 0 6px; }
-.variant-label { display: block; margin-bottom: 7px; color: rgba(247, 239, 228, .78); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; }
-.variant-pills { display: flex; gap: 8px; }
-.variant-pill { flex: 1; height: 32px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, .45); border-radius: var(--bv-radius-pill); background: rgba(26, 16, 10, .48); color: #fff; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-.variant-pill.active { border-color: #fff; background: #fff; color: var(--bv-brown-dark); }
 .summary-split span { color: var(--bv-muted); font-size: 11.5px; }
 .summary-split strong { color: var(--bv-brown); font-size: 15px; }
 .summary-meta dt { color: var(--bv-muted); }
@@ -848,6 +850,9 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .prov-info dt { color: var(--bv-muted); }
 .pay-amounts span { margin-bottom: 4px; }
 .pay-option small { display: block; margin-top: 2px; color: var(--bv-muted); line-height: 1.4; }
+/* Package "Number of guests" dropdown (reuses the guest dropdown look) */
+.variant-wrap .guest-dd-item.active { background: var(--bv-green-soft); font-weight: 600; }
+.variant-wrap .guest-dd-item.active::after { content: "✓"; margin-left: auto; color: var(--bv-green); }
 /* =====================================================================
    RESPONSIVE DESIGN (RWD)
    Breakpoints: 1400+ big desktop | 901-1399 desktop | 761-900 tablet | <=760 phone | <=380 small phone
@@ -941,7 +946,6 @@ body.booking-page { overflow-x: hidden; }
     .choice-list { gap: 12px; margin-inline: calc(var(--bv-gutter) * -1); padding: 8px var(--bv-gutter) 14px; scroll-padding-inline: var(--bv-gutter); }
     .choice-card { flex: 0 0 min(78%, 285px); height: 400px; }
     .choice-card .choice-btn { height: 40px !important; min-height: 40px !important; padding: 0 16px !important; font-size: 11px !important; }
-    .variant-pill { height: 40px; }
     .guest-dd-trigger { min-height: 40px; font-size: 13px; }
     .guest-dd-menu { max-height: 200px; }
     .guest-dd-item { padding: 10px; font-size: 14px; }
@@ -1044,11 +1048,15 @@ body.booking-page { overflow-x: hidden; }
 
 <main class="booking-layout">
 <aside class="booking-aside">
-    <p class="eyebrow">Your time, your ritual</p>
-    <h1>Make space<br>for <em>yourself.</em></h1>
-    <p>Select your spa services, choose your accommodation, and pick your preferred schedule.</p>
-    <div class="aside-detail"><span>◷</span><div><strong>Tailored Care</strong><small>Individual services or curated packages.</small></div></div>
-    <div class="aside-detail"><span>✦</span><div><strong>Flexible Spaces</strong><small>Open Treatment Area or Private Suites.</small></div></div>
+    <div class="aside-intro">
+        <p class="eyebrow">Your time, your ritual</p>
+        <h1>Make space<br>for <em>yourself.</em></h1>
+        <p>Choose your accommodation, select your spa services, and pick your preferred schedule.</p>
+    </div>
+    <div class="aside-details">
+        <div class="aside-detail"><span>◷</span><div><strong>Tailored Care</strong><small>Individual services or curated packages.</small></div></div>
+        <div class="aside-detail"><span>✦</span><div><strong>Flexible Spaces</strong><small>Open Treatment Area or Private Suites.</small></div></div>
+    </div>
 </aside>
 
 <section class="booking-form-wrap">
@@ -1057,9 +1065,9 @@ body.booking-page { overflow-x: hidden; }
     <div class="booking-head">
         <h2>Reserve your visit</h2>
         <ol class="stepper" id="stepper">
-            <li data-step="1" class="active">Services &amp; Accommodation</li>
+            <li data-step="1" class="active">Accommodation &amp; Services</li>
             <li data-step="2">Date &amp; Time</li>
-            <li data-step="3">Your Details</li>
+            <li data-step="3"><?= $walkin ? 'Guest Details' : 'Your Details' ?></li>
             <li data-step="4">Payment</li>
             <li data-step="5">Confirmation</li>
         </ol>
@@ -1075,7 +1083,53 @@ body.booking-page { overflow-x: hidden; }
     <input type="hidden" name="package_guests" id="package_guests" value="">
 
     <div class="step-panel active" data-step="1">
-        <div class="step-head"><h3>Choose Spa Services</h3></div>
+
+        <!-- [1] ACCOMMODATION -->
+        <div class="step-head">
+            <h3>Choose Accommodation</h3>
+            <div class="selected-room-pill" id="selectedRoomPill" hidden>
+                <span>✓ <strong id="pillRoomName">Open Treatment Area</strong> · <span id="pillGuestCount">1 guest</span></span>
+                <button type="button" id="reopenRoomDrawerBtn">Details &amp; Guests</button>
+            </div>
+        </div>
+
+        <div class="choice-list" id="roomList">
+            <?php foreach ($accommodations as $acc):
+                $img = $acc['id'] > 0 ? item_image($acc, 'rooms') : '';
+                $priceLabel = $acc['price'] > 0 ? '₱' . number_format($acc['price'], 2) . ' / hour' : 'Free / Included';
+                $priceHtml  = $acc['price'] > 0 ? e('₱' . number_format($acc['price'], 2)) . '<small> / hour</small>' : 'Free / Included';
+                $valAttr = $acc['cat'] === 'open' ? '' : (string)$acc['id'];
+            ?>
+            <label class="choice-card room-card"
+                   data-min="<?= (int)$acc['min_guests'] ?>"
+                   data-max="<?= (int)$acc['max_guests'] ?>"
+                   data-category="<?= e($acc['cat']) ?>"
+                   data-name="<?= e($acc['name']) ?>"
+                   data-desc="<?= e($acc['description']) ?>"
+                   data-price="<?= e((string)$acc['price']) ?>"
+                   data-price-label="<?= e($priceLabel) ?>"
+                   data-amenities="<?= e(json_encode($acc['amenities'], JSON_UNESCAPED_UNICODE)) ?>">
+                <input type="radio" name="room_id" value="<?= e($valAttr) ?>" data-cat="<?= e($acc['cat']) ?>">
+                <span class="choice-thumb">
+                    <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($acc['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph"><?= $acc['cat'] === 'open' ? '✦' : '⌂' ?></span><?php endif; ?>
+                </span>
+                <span class="choice-body">
+                    <strong class="choice-name"><?= e($acc['name']) ?></strong>
+                    <span class="choice-desc"><?= e($acc['description']) ?></span>
+                    <span class="choice-facts">
+                        <span class="fact"><?= e($acc['badge']) ?></span>
+                        <span class="fact price"><?= $priceHtml ?></span>
+                    </span>
+                    <span class="choice-btn"><span class="off">Select</span><span class="on">✓ Selected</span></span>
+                </span>
+            </label>
+            <?php endforeach; ?>
+        </div>
+        <small class="field-error" id="roomError"></small>
+        <small class="field-notice" id="pkgNotice"></small>
+
+        <!-- [2] SPA SERVICES -->
+        <div class="step-head is-second"><h3>Choose Spa Services</h3></div>
 
         <div class="choice-tabs" role="tablist">
             <?php $first = true; foreach ($serviceCategories as $catKey => $catLabel): ?>
@@ -1133,7 +1187,7 @@ body.booking-page { overflow-x: hidden; }
                     if ($pkgType === 'couple') $pkgType = 'couples';
                     $pkgBadge = $pkgType === 'single' ? 'Single Room' : ($pkgType === 'couples' ? 'Couple Room' : 'Family Lounge');
                     $vars = $packageVariants[(int)$p['id']];
-                    $firstVar = $vars[0];
+                    $firstVar = $vars[count($vars) - 1]; // default = largest party size (e.g. 6 guests)
                     $guestNote = count($vars) === 1 ? ($firstVar['guests'] === 1 ? '1 guest' : 'For ' . $firstVar['guests'] . ' guests') : '';
                 ?>
                 <div class="choice-card treatment-card package-card"
@@ -1148,13 +1202,15 @@ body.booking-page { overflow-x: hidden; }
                         <strong class="choice-name"><?= e($p['name']) ?></strong>
                         <span class="choice-desc"><?= e($p['description'] ?? '') ?></span>
                         <?php if (count($vars) > 1): ?>
-                        <span class="variant-wrap">
-                            <span class="variant-label">Number of guests</span>
-                            <span class="variant-pills" role="group" aria-label="Number of guests">
+                        <span class="variant-wrap guest-assign-wrap">
+                            <button type="button" class="guest-dd-trigger js-variant-trigger" aria-expanded="false">
+                                <span>Number of guests: <strong class="js-variant-label"><?= (int)$firstVar['guests'] ?> guests</strong></span><span>▾</span>
+                            </button>
+                            <div class="guest-dd-menu js-variant-menu" hidden>
                                 <?php foreach ($vars as $v): ?>
-                                <button type="button" class="variant-pill js-variant" data-guests="<?= (int)$v['guests'] ?>"><?= (int)$v['guests'] ?> guests</button>
+                                <div class="guest-dd-item js-variant-opt" data-guests="<?= (int)$v['guests'] ?>"><span><?= (int)$v['guests'] ?> guests</span></div>
                                 <?php endforeach; ?>
-                            </span>
+                            </div>
                         </span>
                         <?php endif; ?>
                         <span class="choice-facts">
@@ -1170,6 +1226,7 @@ body.booking-page { overflow-x: hidden; }
 
         <small class="field-error" id="serviceError"></small>
 
+        <!-- [3] ADD-ONS -->
         <?php if ($addons): ?>
         <div class="addon-dropdown-wrap" id="addonWrap">
             <label class="pay-label">Optional Add-ons</label>
@@ -1194,49 +1251,6 @@ body.booking-page { overflow-x: hidden; }
             </div>
         </div>
         <?php endif; ?>
-
-        <div class="step-head is-second">
-            <h3>Choose Accommodation</h3>
-            <div class="selected-room-pill" id="selectedRoomPill" hidden>
-                <span>✓ <strong id="pillRoomName">Open Treatment Area</strong> · <span id="pillGuestCount">1 guest</span></span>
-                <button type="button" id="reopenRoomDrawerBtn">Details &amp; Guests</button>
-            </div>
-        </div>
-
-        <div class="choice-list" id="roomList">
-            <?php foreach ($accommodations as $acc):
-                $img = $acc['id'] > 0 ? item_image($acc, 'rooms') : '';
-                $priceLabel = $acc['price'] > 0 ? '₱' . number_format($acc['price'], 2) . ' / hour' : 'Free / Included';
-                $priceHtml  = $acc['price'] > 0 ? e('₱' . number_format($acc['price'], 2)) . '<small> / hour</small>' : 'Free / Included';
-                $valAttr = $acc['cat'] === 'open' ? '' : (string)$acc['id'];
-            ?>
-            <label class="choice-card room-card"
-                   data-min="<?= (int)$acc['min_guests'] ?>"
-                   data-max="<?= (int)$acc['max_guests'] ?>"
-                   data-category="<?= e($acc['cat']) ?>"
-                   data-name="<?= e($acc['name']) ?>"
-                   data-desc="<?= e($acc['description']) ?>"
-                   data-price="<?= e((string)$acc['price']) ?>"
-                   data-price-label="<?= e($priceLabel) ?>"
-                   data-amenities="<?= e(json_encode($acc['amenities'], JSON_UNESCAPED_UNICODE)) ?>">
-                <input type="radio" name="room_id" value="<?= e($valAttr) ?>" data-cat="<?= e($acc['cat']) ?>">
-                <span class="choice-thumb">
-                    <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($acc['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph"><?= $acc['cat'] === 'open' ? '✦' : '⌂' ?></span><?php endif; ?>
-                </span>
-                <span class="choice-body">
-                    <strong class="choice-name"><?= e($acc['name']) ?></strong>
-                    <span class="choice-desc"><?= e($acc['description']) ?></span>
-                    <span class="choice-facts">
-                        <span class="fact"><?= e($acc['badge']) ?></span>
-                        <span class="fact price"><?= $priceHtml ?></span>
-                    </span>
-                    <span class="choice-btn"><span class="off">Select</span><span class="on">✓ Selected</span></span>
-                </span>
-            </label>
-            <?php endforeach; ?>
-        </div>
-        <small class="field-error" id="roomError"></small>
-        <small class="field-notice" id="pkgNotice"></small>
     </div>
 
     <div class="step-panel" data-step="2">
@@ -1270,7 +1284,7 @@ body.booking-page { overflow-x: hidden; }
 
     <div class="step-panel" data-step="3">
         <div class="compact-step-wrap">
-            <div class="step-head"><h3>Your details</h3></div>
+            <div class="step-head"><h3><?= $walkin ? 'Guest Details' : 'Your details' ?></h3></div>
             <div class="form-grid" id="detailsGrid">
                 <label class="full">Full name<input type="text" name="customer_name" id="customer_name" required maxlength="120" placeholder="First and last name"><small class="field-error" id="nameError"></small></label>
                 <label>Email address<input type="email" name="email" id="email" required maxlength="150" placeholder="name@email.com"><small class="field-error" id="emailError"></small></label>
@@ -1646,7 +1660,9 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             card.dataset.variant = String(g);
             const v = variants.find(v => v.guests === g);
             card.querySelector('.js-pkg-price').textContent = formatPeso(v ? +v.price : 0);
-            card.querySelectorAll('.js-variant').forEach(b => b.classList.toggle('active', +b.dataset.guests === g));
+            const vLbl = card.querySelector('.js-variant-label');
+            if (vLbl) vLbl.textContent = g + ' guests';
+            card.querySelectorAll('.js-variant-opt').forEach(o => o.classList.toggle('active', +o.dataset.guests === g));
             card.classList.toggle('selected', isSel);
         });
     }
@@ -1751,12 +1767,25 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             }
             updateSummary();
         });
-        card.querySelectorAll('.js-variant').forEach(btn => btn.addEventListener('click', e => {
-            e.preventDefault(); e.stopPropagation();
-            card.dataset.variant = btn.dataset.guests;
-            if (pkgState.key === card.dataset.key) choosePackage(card, +btn.dataset.guests);
-            updateSummary();
-        }));
+
+        // "Number of guests" dropdown (replaces the old pill buttons)
+        const vTrigger = card.querySelector('.js-variant-trigger'), vMenu = card.querySelector('.js-variant-menu');
+        if (vTrigger && vMenu) {
+            vTrigger.addEventListener('click', e => {
+                e.preventDefault(); e.stopPropagation();
+                const open = vMenu.hidden;
+                closeAllGuestMenus();
+                if (open) { vMenu.hidden = false; card.classList.add('is-dd-open'); }
+            });
+            vMenu.querySelectorAll('.js-variant-opt').forEach(opt => opt.addEventListener('click', e => {
+                e.preventDefault(); e.stopPropagation();
+                const g = +opt.dataset.guests;
+                card.dataset.variant = String(g);
+                closeAllGuestMenus();
+                if (pkgState.key === card.dataset.key) choosePackage(card, g);
+                updateSummary();
+            }));
+        }
     });
 
     document.addEventListener('click', e => { if (!e.target.closest('.guest-assign-wrap')) closeAllGuestMenus(); });
@@ -2054,7 +2083,7 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('sumPayment').textContent = m ? [methodLabel, planLabel, prov ? prov.dataset.name : ''].filter(Boolean).join(' · ') : '—';
 
         byId('payNote').textContent = m === 'cash'
-            ? confirmMsg
+            ? ''
             : (online ? (plan === 'full' ? `Send full amount of ${formatPeso(due)} and upload your receipt. ${confirmMsg}` : `Send ${formatPeso(due)} (30% reservation fee) now; remaining ${formatPeso(bal)} payable at the store.`) : '');
 
         byId('payBox').hidden = !m;
