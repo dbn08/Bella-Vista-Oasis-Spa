@@ -604,11 +604,18 @@ $bookingConfig = [
 .choice-card[hidden] { display: none !important; }
 
 .choice-thumb { position: absolute; inset: 7px; z-index: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 203px 203px 12px 12px; background: linear-gradient(160deg, #6e543e, #362417); pointer-events: none; }
-.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .05) 0%, rgba(28, 17, 10, .80) 48%, rgba(22, 13, 8, .96) 100%); }
+/* Dark overlay on the photo (ORIGINAL look restored): the whole card is tinted dark, and it gets darker toward the bottom
+   where the text sits. The top is kept a little lighter so the picture is still visible.
+   Photo too dark?  Lower the .28 / .40 numbers.   Text hard to read?  Raise the .78 / .95 numbers. */
+.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .28) 0%, rgba(28, 17, 10, .40) 38%, rgba(24, 14, 9, .78) 66%, rgba(22, 13, 8, .95) 100%); }
 .choice-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .thumb-ph { position: relative; z-index: 1; margin-bottom: 135px; color: rgba(247, 239, 228, .45); font-size: 44px; }
 
-.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px 10px; padding: 155px 18px 18px; overflow: visible; }
+/* Text block (ORIGINAL layout restored, then lowered a little): the description reserves 3 lines so every card's
+   name and price line up. Bottom padding and row gap are smaller than before, so the text sits lower
+   and more of the picture shows above it.
+   Want the text even lower?  Reduce the 8px bottom padding or the 4px row gap.  Higher?  Raise them. */
+.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding: 110px 18px 8px; overflow: visible; }
 .choice-facts { display: contents; }
 
 /* Card text: same look as the homepage treatment menu.
@@ -628,7 +635,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-name {
 }
 body.booking-page .booking-form-wrap .choice-card .choice-body .choice-desc {
     grid-column: 1 / -1; order: 3;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 4.5em; margin: 2px 0 8px;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 4.5em; margin: 0 0 4px;
     font-family: var(--bv-font-body) !important; font-size: 13px; font-weight: 400; line-height: 1.5;
     color: #f1e6d6 !important; -webkit-text-fill-color: #f1e6d6 !important;
     text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
