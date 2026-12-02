@@ -58,48 +58,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       box-shadow: 0 20px 50px rgba(63, 45, 32, 0.12) !important;
     }
 
-    /* Logo + brand name, centered */
+    /* Logo on top, brand name stacked below, all centered */
     .login-brand {
       display: flex !important;
+      flex-direction: column !important;
       align-items: center !important;
       justify-content: center !important;
+      gap: 10px !important;
       width: 100%;
-      margin: 0 0 22px !important;
-      text-align: left;
-    }
-
-    .login-brand {
-      gap: 12px !important;
+      margin: 0 0 26px !important;
+      text-align: center;
     }
 
     .login-brand .brand-mark {
-      width: 64px !important;
-      height: 44px !important;
+      width: 96px !important;
+      height: 68px !important;
       flex-shrink: 0 !important;
       font-size: 14px !important;
     }
 
-    /* Staff access now sits under the heading */
-    .login-card .eyebrow {
-      font-size: 0.68rem !important;
-      letter-spacing: 0.2em !important;
-      margin: 0 0 12px !important;
-      text-align: center !important;
+    .login-brand .brand-text {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-size: 1.9rem;
+      letter-spacing: 0.22em;
+      line-height: 1.1;
+      text-transform: uppercase;
     }
 
-    .login-card h1 {
-      font-size: 1.85rem !important;
-      line-height: 1.15 !important;
-      margin: 0 0 6px !important;
-      text-align: center !important;
+    .login-brand .brand-text small {
+      display: block;
+      font-size: 0.68rem;
+      letter-spacing: 0.28em;
+      opacity: 0.8;
     }
 
-    .login-card > p:not(.eyebrow) {
-      font-size: 0.86rem !important;
-      line-height: 1.5 !important;
-      color: #6f5f52 !important;
-      margin: 0 0 20px !important;
-      text-align: center !important;
+    .login-card {
+      max-width: 430px !important;
+      padding: 36px 36px 28px !important;
     }
 
     .login-card .stack-form {
@@ -161,9 +159,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       margin-bottom: 14px !important;
     }
 
+    .back-wrap {
+      text-align: center;
+    }
+
     .back-link-bottom {
       display: inline-block;
-      margin-top: 16px;
+      margin-top: 20px;
       font-size: 0.8rem;
       color: #6f5f52;
       text-decoration: none;
@@ -180,12 +182,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <main class="login-card">
     <div class="brand login-brand">
       <span class="brand-mark">✦</span>
-      <span>BELLA VISTA <small>OASIS SPA</small></span>
+      <span class="brand-text">BELLA VISTA <small>OASIS SPA · ADMIN</small></span>
     </div>
-
-    <h1>Welcome back!</h1>
-    <p class="eyebrow">Staff access</p>
-    <p>Sign in to manage bookings, rooms, packages, treatments, and add-ons.</p>
 
     <?php if ($error): ?>
       <div class="alert error"><?= e($error) ?></div>
@@ -207,9 +205,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <button class="button button-dark full" type="submit">Sign In</button>
     </form>
-  </main>
 
-  <a class="back-link-bottom" href="index.php">← Return to website</a>
+    <div class="back-wrap"><a class="back-link-bottom" href="index.php">← Back to website</a></div>
+  </main>
 
   <script>
     const pwInput = document.getElementById('passwordInput');
