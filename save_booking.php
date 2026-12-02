@@ -8,17 +8,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-// Walk-in booking made by a logged-in admin from the dashboard (the only way to book "Pay at the store").
-$walkin = !empty($_POST['walkin']) && !empty($_SESSION['admin_id']);
-
 function fail_booking(string $msg, int $step = 1, string $field = ''): void
 {
-    global $walkin;
     $_SESSION['booking_error']       = $msg;
     $_SESSION['booking_error_step']  = $step;
     $_SESSION['booking_error_field'] = $field;
     $_SESSION['booking_old']         = $_POST;
-    header('Location: book.php' . ($walkin ? '?walkin=1' : ''));
+    header('Location: book.php');
     exit;
 }
 
@@ -103,8 +99,8 @@ if (is_array($guestRaw)) {
                 $type = $m[1];
                 $itemId = (int)$m[2];
                 $guestAssignments[] = ['guest_no' => $g, 'type' => $type, 'id' => $itemId];
-                if ($type === 'service') $serviceIds[$itemId] =$itemId;
-                else $packageIds[$itemId] =$itemId;
+                if ($type === 'service') $serviceIds[$itemId] = $itemId;
+                else $packageIds[$itemId] = $itemId;
             }
         }
     }
@@ -118,9 +114,10 @@ if (!$guestAssignments) {
 $servicesById = [];
 if ($serviceIds) {
     $in = implode(',', array_fill(0, count($serviceIds), '?'));
-    $st =$pdo->prepare("SELECT id, name, price, duration_minutes FROM services WHERE id IN ($in) AND active = 1");
+    $st = $pdo->prepare("SELECT id, name, price, duration_minutes FROM services WHERE id IN ($in) AND active = 1");
     $st->execute(array_values($serviceIds));
-    foreach ($st->fetchAll() as $r) {$servicesById[(int)$r['id']] =$r;
+    foreach ($st->fetchAll() as $r) {
+        $servicesById[(int)$r['id']] = $r;
     }
 }
 
@@ -128,9 +125,10 @@ $packagesById = [];
 if ($packageIds) {
     try {
         $in = implode(',', array_fill(0, count($packageIds), '?'));
-        $st =$pdo->prepare("SELECT * FROM packages WHERE id IN ($in) AND active = 1");
+        $st = $pdo->prepare("SELECT * FROM packages WHERE id IN ($in) AND active = 1");
         $st->execute(array_values($packageIds));
-        foreach ($st->fetchAll() as $r) {$packagesById[(int)$r['id']] =$r;
+        foreach ($st->fetchAll() as $r) {
+            $packagesById[(int)$r['id']] = $r;
         }
     } catch (Throwable $e) {}
 }
@@ -178,22 +176,26 @@ if ($packageIds) {
 
 // Fetch selected add-ons with quantities
 $addonItems = [];
-if (is_array($addonQtyRaw) && $addonQtyRaw) {$addonQuantities = [];
-    foreach ($addonQtyRaw as $rawId =>$rawQty) {
+if (is_array($addonQtyRaw) && $addonQtyRaw) {
+    $addonQuantities = [];
+    foreach ($addonQtyRaw as $rawId => $rawQty) {
         $id  = (int)$rawId;
         $qty = min(20, max(0, (int)$rawQty));
-        if ($id > 0 && $qty > 0) {$addonQuantities[$id] =$qty;
+        if ($id > 0 && $qty > 0) {
+            $addonQuantities[$id] = $qty;
         }
     }
     if ($addonQuantities) {
         try {
             $ids = array_keys($addonQuantities);
             $in = implode(',', array_fill(0, count($ids), '?'));
-            $st =$pdo->prepare("SELECT id, name, price FROM addons WHERE id IN ($in) AND active = 1");
+            $st = $pdo->prepare("SELECT id, name, price FROM addons WHERE id IN ($in) AND active = 1");
             $st->execute($ids);
-            foreach ($st->fetchAll() as $r) {$id  = (int)$r['id'];$qty = $addonQuantities[$id] ?? 1;
+            foreach ($st->fetchAll() as $r) {
+                $id  = (int)$r['id'];
+                $qty = $addonQuantities[$id] ?? 1;
                 $unitPrice = round((float)$r['price'], 2);
-                $label =$r['name'] . ($qty > 1 ? " × {$qty}" : '') . ' (add-on)';
+                $label = $r['name'] . ($qty > 1 ? " × {$qty}" : '') . ' (add-on)';
                 $addonItems[] = [
                     'guest_no'   => null,
                     'type'       => 'addon',
@@ -204,7 +206,7 @@ if (is_array($addonQtyRaw) && $addonQtyRaw) {$addonQuantities = [];
                     'line_total' => round($unitPrice * $qty, 2),
                 ];
             }
-        } catch (Throwable$e) {}
+        } catch (Throwable $e) {}
     }
 }
 
@@ -212,8 +214,8 @@ if (is_array($addonQtyRaw) && $addonQtyRaw) {$addonQuantities = [];
 $date = trim((string)($_POST['appointment_date'] ?? ''));
 $time = trim((string)($_POST['appointment_time'] ?? ''));
 
-$dateObj = DateTime::createFromFormat('Y-m-d',$date);
-if (!$dateObj || $dateObj->format('Y-m-d') !==$date) {
+$dateObj = DateTime::createFromFormat('Y-m-d', $date);
+if (!$dateObj || $dateObj->format('Y-m-d') !== $date) {
     fail_booking('Please choose a valid appointment date.', 2, 'appointment_date');
 }
 if ((int)$dateObj->format('N') === 1) {
@@ -225,7 +227,7 @@ if ($date < date('Y-m-d')) {
 if (!in_array($time, SLOTS_ALLOWED, true)) {
     fail_booking('Please choose an available time slot.', 2, 'appointment_time');
 }
-if ($date === date('Y-m-d') &&$time <= date('H:i')) {
+if ($date === date('Y-m-d') && $time <= date('H:i')) {
     fail_booking('That time slot has already passed today.', 2, 'appointment_time');
 }
 
@@ -257,7 +259,7 @@ if ($name === '' || mb_strlen($name) > 120 || !preg_match("/^\p{L}[\p{L}\s.'-]*$
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) {
     fail_booking('Please enter a valid email address.', 3, 'email');
 }
-if (!preg_match('/^(09\d{9}|639\d{9})$/',$phone)) {
+if (!preg_match('/^(09\d{9}|639\d{9})$/', $phone)) {
     fail_booking('Please enter a valid PH mobile number (09XXXXXXXXX).', 3, 'phone');
 }
 if (mb_strlen($notes) > 1000) {
@@ -270,31 +272,34 @@ $provider = strtolower(trim((string)($_POST['payment_provider'] ?? '')));
 $plan     = strtolower(trim((string)($_POST['payment_plan'] ?? 'downpayment')));
 $refNo    = trim((string)($_POST['reference_no'] ?? ''));
 
-// Online bookings must be paid by e-wallet or online banking. "Pay at the store" is only available to the admin (walk-ins).
-if (!in_array($method, $walkin ? ['cash', 'ewallet', 'bank'] : ['ewallet', 'bank'], true)) {
+if (!in_array($method, ['cash', 'ewallet', 'bank'], true)) {
     fail_booking('Please select a payment method.', 4, 'payment_method');
 }
 
 // Allow dynamically added active providers from payment_settings table as well
 try {
-    $dbProvs =$pdo->query("SELECT method, provider_key FROM payment_settings WHERE active = 1")->fetchAll();
-    foreach ($dbProvs as$dp) {
+    $dbProvs = $pdo->query("SELECT method, provider_key FROM payment_settings WHERE active = 1")->fetchAll();
+    foreach ($dbProvs as $dp) {
         $mKey = strtolower(trim((string)$dp['method']));
         $pKey = strtolower(trim((string)$dp['provider_key']));
-        if (isset($providersAllowed[$mKey]) &&$pKey !== '' && !in_array($pKey,$providersAllowed[$mKey], true)) {$providersAllowed[$mKey][] =$pKey;
+        if (isset($providersAllowed[$mKey]) && $pKey !== '' && !in_array($pKey, $providersAllowed[$mKey], true)) {
+            $providersAllowed[$mKey][] = $pKey;
         }
     }
 } catch (Throwable $e) {}
 
 $proofRelPath = null;
-if ($method === 'cash') {$provider  = null;
-    $plan      = 'store';$refNo     = null;
+if ($method === 'cash') {
+    $provider  = null;
+    $plan      = 'store';
+    $refNo     = null;
     $payStatus = 'unpaid';
 } else {
     if (!isset($providersAllowed[$method]) || !in_array($provider, $providersAllowed[$method], true)) {
         fail_booking('Please select your e-wallet or online banking provider.', 4, 'payment_provider');
     }
-    if (!in_array($plan, ['downpayment', 'full'], true)) {$plan = 'downpayment';
+    if (!in_array($plan, ['downpayment', 'full'], true)) {
+        $plan = 'downpayment';
     }
     $refNo = null; // reference number is no longer asked; proof of payment is enough
     if (empty($_FILES['proof_image']) || ($_FILES['proof_image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -304,7 +309,8 @@ if ($method === 'cash') {$provider  = null;
         fail_booking('Proof of payment file must be 5 MB or less.', 4, 'proof_image');
     }
 
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($_FILES['proof_image']['tmp_name']);$extMap = [
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($_FILES['proof_image']['tmp_name']);
+    $extMap = [
         'image/jpeg'      => 'jpg',
         'image/png'       => 'png',
         'image/webp'      => 'webp',
@@ -319,10 +325,10 @@ if ($method === 'cash') {$provider  = null;
         fail_booking('Could not prepare upload directory. Please contact the spa.', 4, 'proof_image');
     }
     $filename = 'proof_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $extMap[$mime];
-    if (!move_uploaded_file($_FILES['proof_image']['tmp_name'], $uploadDir . '/' .$filename)) {
+    if (!move_uploaded_file($_FILES['proof_image']['tmp_name'], $uploadDir . '/' . $filename)) {
         fail_booking('Failed to upload proof of payment. Please try again.', 4, 'proof_image');
     }
-    $proofRelPath = 'uploads/payment_proofs/' .$filename;
+    $proofRelPath = 'uploads/payment_proofs/' . $filename;
     $payStatus    = 'pending';
 }
 
@@ -402,13 +408,14 @@ foreach ($guestAssignments as $ga) {
     ];
 }
 
-foreach ($addonItems as$ad) {
-    $total +=$ad['line_total'];
-    $lineItems[] =$ad;
+foreach ($addonItems as $ad) {
+    $total += $ad['line_total'];
+    $lineItems[] = $ad;
 }
 
 $total = round($total, 2);
-if ($method === 'cash') {$amountDue = 0.00;
+if ($method === 'cash') {
+    $amountDue = 0.00;
 } else {
     $rate = ($plan === 'full') ? 1.00 : DOWN_RATE;
     $amountDue = round($total * $rate, 2);
@@ -429,7 +436,7 @@ try {
         fail_booking($slotFullMsg, 2, 'appointment_time');
     }
 
-    $insAppt =$pdo->prepare('INSERT INTO appointments (
+    $insAppt = $pdo->prepare('INSERT INTO appointments (
         booking_code, customer_name, email, phone, service_id, room_id,
         appointment_date, appointment_time, guests, notes,
         total_price, payment_method, payment_provider, payment_plan,
@@ -437,37 +444,39 @@ try {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
     $insAppt->execute([
-        $bookingCode,$name,
-        $email,$phone,
-        $firstServiceId,$room ? (int)$room['id'] : null,$date,
-        $time . ':00',$guests,
+        $bookingCode, $name,
+        $email, $phone,
+        $firstServiceId, $room ? (int)$room['id'] : null, $date,
+        $time . ':00', $guests,
         $notes !== '' ? $notes : null,
-        $total,$method,
-        $provider,$plan,
-        $payStatus,$amountDue,
-        $refNo,$proofRelPath,
-        ($walkin && $method === 'cash') ? 'Confirmed' : 'Pending',
+        $total, $method,
+        $provider, $plan,
+        $payStatus, $amountDue,
+        $refNo, $proofRelPath,
+        'Pending',
     ]);
 
     $appointmentId = (int)$pdo->lastInsertId();
 
-    $insItem =$pdo->prepare('INSERT INTO appointment_items (
+    $insItem = $pdo->prepare('INSERT INTO appointment_items (
         appointment_id, guest_no, item_type, item_id, item_name, unit_price, duration_minutes, line_total
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
 
-    foreach ($lineItems as $it) {$insItem->execute([
-            $appointmentId,$it['guest_no'],
-            $it['type'],$it['id'],
-            $it['name'],$it['unit_price'],
-            $it['duration'],$it['line_total'],
+    foreach ($lineItems as $it) {
+        $insItem->execute([
+            $appointmentId, $it['guest_no'],
+            $it['type'], $it['id'],
+            $it['name'], $it['unit_price'],
+            $it['duration'], $it['line_total'],
         ]);
     }
 
     $pdo->commit();
 } catch (Throwable $e) {
-    if ($pdo->inTransaction()) {$pdo->rollBack();
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
     }
-    if ($proofRelPath && is_file(__DIR__ . '/' .$proofRelPath)) {
+    if ($proofRelPath && is_file(__DIR__ . '/' . $proofRelPath)) {
         @unlink(__DIR__ . '/' . $proofRelPath);
     }
     error_log('save_booking error: ' . $e->getMessage());
@@ -479,21 +488,26 @@ $mailSent = false;
 $mailError = '';
 try {
     if (function_exists('bv_email_booking_received') && function_exists('bv_send_mail')) {
-        [$subject, $html,$text] = bv_email_booking_received([
-            'code'             => $bookingCode,
-            'name'             => $name,
-            'date'             => $date,
-            'time'             => $time,
-            'guests'           => $guests,
-            'total'            => $total,
-            'amount_due'       => $amountDue,
-            'method'           => $method,
-            'payment_method'   => $method,
-            'payment_provider' => $provider,
-            'payment_plan'     => $plan,
-            'reference_no'     => $refNo,
+        // The email template (mailer.php) reads these exact keys: items, down_payment, reference, provider.
+        $emailItems = [];
+        foreach ($lineItems as $it) {
+            $emailItems[] = [(string)$it['name'], (float)$it['line_total']];
+        }
+
+        [$subject, $html, $text] = bv_email_booking_received([
+            'code'         => $bookingCode,
+            'name'         => $name,
+            'date'         => $date,
+            'time'         => $time,
+            'guests'       => $guests,
+            'items'        => $emailItems,
+            'total'        => $total,
+            'down_payment' => $amountDue,   // 0 for pay-at-store, 30% or 100% for online
+            'method'       => $method,
+            'provider'     => (string)$provider,
+            'reference'    => (string)$refNo,
         ]);
-        $mailRes = bv_send_mail($email, $name,$subject, $html,$text);
+        $mailRes = bv_send_mail($email, $name, $subject, $html, $text);
         $mailSent = is_array($mailRes) ? (bool)($mailRes[0] ?? false) : (bool)$mailRes;
         $mailError = is_array($mailRes) ? (string)($mailRes[1] ?? '') : '';
         if (!$mailSent) {
@@ -504,18 +518,11 @@ try {
         error_log("save_booking mail failed: bv_email_booking_received or bv_send_mail not defined.");
     }
 } catch (Throwable $e) {
-    $mailError =$e->getMessage();
+    $mailError = $e->getMessage();
     error_log("save_booking mail exception for {$bookingCode}: " . $mailError);
 }
 
-if ($walkin) {
-    // Walk-in: go back to the admin dashboard instead of the customer tracking page.
-    $_SESSION['flash'] = [$mailSent ? 'success' : 'error', 'Booking ' . $bookingCode . ' created.' . ($mailSent ? '' : ' Confirmation email was not sent.')];
-    header('Location: admin_dashboard.php?tab=appointments');
-    exit;
-}
-
-$_SESSION['last_booking_code'] =$bookingCode;
+$_SESSION['last_booking_code'] = $bookingCode;
 $_SESSION['last_booking_mail'] = [
     'code'  => $bookingCode,
     'email' => $email,
