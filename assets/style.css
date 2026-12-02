@@ -246,3 +246,18 @@ html{scroll-padding-top:80px}
    ========================================================= */
 .service-bottom strong{display:flex;flex-direction:column;line-height:1.1;white-space:nowrap}
 .service-bottom strong .price-from{font:500 10.5px/1.3 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--gold-soft);margin-bottom:3px}
+
+/* =========================================================
+   ADD-ONS POPUP: spacing ng text lang
+   ========================================================= */
+.addons-close{display:block;margin:0 0 22px}
+.addons-body .eyebrow,.addons-modal .eyebrow{margin:0 0 12px}
+.addons-modal h2{margin:0 0 10px;line-height:1.15}
+.addons-intro{margin:0 0 28px;line-height:1.6}
+.addon-group{margin:0 0 26px}
+.addon-group h3{margin:0 0 10px;line-height:1.25}
+.addon-group ul{margin:0;padding-left:22px}
+.addon-group li{display:list-item;padding:6px 0;line-height:1.5}
+.addon-group li span{margin-right:28px}
+.addon-group li strong{float:right;white-space:nowrap}
+.addons-note{margin:24px 0 0;line-height:1.65}
