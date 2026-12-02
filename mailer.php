@@ -49,6 +49,11 @@ const BV_MAIL = [
 
     'from_name'  => 'Bella Vista Oasis Spa',   // pangalan na makikita ng customer, pwedeng palitan
     'verify_ssl' => false,               // gawing false LANG kung may "certificate" error
+
+    // OPTIONAL: kapag naka-online na ang website (may totoong domain), ilagay dito ang buong link ng logo,
+    // halimbawa 'https://bellavista.com/assets/images/email_logo.png'. Mas sigurado itong lalabas sa Gmail.
+    // Habang localhost pa, iwanang '' (ang logo ay isasama sa mismong email).
+    'logo_url'   => '',
 ];
 
 /** Spa details shown to customers (booking page, tracking page and emails). */
@@ -84,6 +89,21 @@ function bv_mail_single_line(string $value): string
     return trim(preg_replace('/[\r\n]+/', ' ', $value));
 }
 
+/**
+ * Date and time the booking was made, always in Philippine time, e.g. "Wednesday, December 2, 2026 at 7:36 PM".
+ * Pass $booking['booked_at'] (Y-m-d H:i:s) to show a saved time; without it, the current time is used.
+ */
+function bv_mail_booked_on(array $booking): string
+{
+    $tz = new DateTimeZone('Asia/Manila');
+    try {
+        $dt = !empty($booking['booked_at']) ? new DateTime((string)$booking['booked_at'], $tz) : new DateTime('now', $tz);
+    } catch (Throwable $e) {
+        $dt = new DateTime('now', $tz);
+    }
+    return $dt->format('l, F j, Y') . ' at ' . $dt->format('g:i A');
+}
+
 /** Address of this site folder, e.g. http://localhost/bella_vista_oasis_spa */
 function bv_base_url(): string
 {
@@ -103,7 +123,10 @@ function bv_mail_outbox_dir(): string
     return $dir;
 }
 
-/** Logo used in emails: assets/images/email_logo.png. Empty string if the file is missing (the email still works, just without the logo). */
+/**
+ * Logo used in emails: assets/images/email_logo.png (sage-green, transparent background).
+ * Empty string if the file is missing (the email still works, just without the logo).
+ */
 function bv_mail_logo_bytes(): string
 {
     $path = __DIR__ . '/assets/images/email_logo.png';
@@ -199,9 +222,10 @@ function bv_mail_build_message(array $cfg, string $fromEmail, string $toEmail, s
 
     if ($hasLogo) {
         // The logo travels inside the email itself (works in Gmail even from localhost).
-        $contentType = 'multipart/related; boundary="' . $rel . '"';
+        // No file name on purpose: with a name, Gmail lists it as a "logo.png" attachment in the inbox.
+        $contentType = 'multipart/related; type="multipart/alternative"; boundary="' . $rel . '"';
         $body = '--' . $rel . "\r\nContent-Type: multipart/alternative; boundary=\"" . $alt . "\"\r\n\r\n" . $altBody . "\r\n"
-              . '--' . $rel . "\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <bvlogo>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\n\r\n"
+              . '--' . $rel . "\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <bvlogo>\r\nContent-Disposition: inline\r\n\r\n"
               . chunk_split(base64_encode(bv_mail_logo_bytes()))
               . '--' . $rel . '--';
     } else {
@@ -214,7 +238,8 @@ function bv_mail_build_message(array $cfg, string $fromEmail, string $toEmail, s
         'From: ' . $encodeHeader($cfg['from_name']) . ' <' . $fromEmail . '>',
         'To: ' . $encodeHeader($toName) . ' <' . $toEmail . '>',
         'Subject: ' . $encodeHeader($subject),
-        'Message-ID: <' . bin2hex(random_bytes(10)) . '@bellavista.local>',
+        // Use the sender's real domain (e.g. gmail.com). A fake ".local" domain looks like spam to Gmail.
+        'Message-ID: <' . bin2hex(random_bytes(10)) . '@' . (substr(strrchr($fromEmail, '@') ?: '@gmail.com', 1) ?: 'gmail.com') . '>',
         'MIME-Version: 1.0',
         'Content-Type: ' . $contentType,
     ];
@@ -272,22 +297,32 @@ function bv_email_rows(array $rows): string
     return $html . '</table>';
 }
 
-/** The shared look: logo header, heading, content, optional button, footer. $heading and $intro are plain text. */
-function bv_email_layout(string $heading, string $intro, string $contentHtml, string $buttonLabel = '', string $buttonUrl = ''): string
+/** The shared look: logo + name header, heading, content, optional button, footer. $heading and $intro are plain text. */
+function bv_email_layout(string $heading, string $intro, string $contentHtml, string $buttonLabel = '', string $buttonUrl = '', string $buttonNote = ''): string
 {
     $spa = bv_spa_info();
     $button = $buttonUrl === '' ? '' :
-        '<p style="text-align:center;margin:28px 0 6px;"><a href="' . bv_mail_h($buttonUrl) . '" style="display:inline-block;background:#4f6b55;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:999px;font-size:13px;letter-spacing:2px;text-transform:uppercase;">' . bv_mail_h($buttonLabel) . '</a></p>';
+        '<p style="text-align:center;margin:28px 0 6px;"><a href="' . bv_mail_h($buttonUrl) . '" style="display:inline-block;background:#4f6b55;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:999px;font-size:13px;letter-spacing:2px;text-transform:uppercase;">' . bv_mail_h($buttonLabel) . '</a></p>'
+        . ($buttonNote === '' ? '' : '<p style="text-align:center;margin:14px 0 0;font-size:13px;line-height:1.7;color:#5d6a5f;">' . bv_mail_h($buttonNote) . '<br><a href="' . bv_mail_h($buttonUrl) . '" style="color:#4f6b55;word-break:break-all;">' . bv_mail_h($buttonUrl) . '</a></p>');
 
-    $logo = bv_mail_logo_bytes() === '' ? '' : '<img src="cid:bvlogo" width="84" height="84" alt="Bella Vista Oasis Spa" style="display:block;margin:0 auto 12px;border:0;width:84px;height:84px;">';
+    // Logo sits to the LEFT of the "BELLA VISTA / OASIS SPA" name, same as the website header (66x44 next to two lines of text).
+    $logoUrl = trim((string)(BV_MAIL['logo_url'] ?? ''));
+    $logoSrc = $logoUrl !== '' ? $logoUrl : (bv_mail_logo_bytes() === '' ? '' : 'cid:bvlogo');
+    $logoCell = $logoSrc === '' ? '' :
+        '<td valign="middle" style="padding-right:14px;"><img src="' . bv_mail_h($logoSrc) . '" width="66" height="44" alt="BV" style="display:block;border:0;width:66px;height:44px;font-family:Georgia,serif;font-size:30px;line-height:44px;color:#4f6b55;text-align:center;"></td>';
+
+    $brand = '<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr>'
+        . $logoCell
+        . '<td valign="middle" align="left" style="text-align:left;">'
+        . '<div style="font-family:Georgia,serif;font-size:18px;line-height:22px;letter-spacing:5px;color:#2f4033;">BELLA VISTA</div>'
+        . '<div style="font-size:11px;line-height:16px;letter-spacing:6px;color:#5d6a5f;margin-top:4px;">OASIS SPA</div>'
+        . '</td></tr></table>';
 
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><style>:root{color-scheme:light only;supported-color-schemes:light only;}</style></head><body bgcolor="#edf2e9" style="margin:0;padding:0;background:#edf2e9;font-family:Arial,Helvetica,sans-serif;color:#2c3a30;">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#edf2e9" style="background:#edf2e9;padding:24px 12px;"><tr><td align="center">'
         . '<table role="presentation" width="560" cellpadding="0" cellspacing="0" bgcolor="#fdf9f2" style="max-width:560px;width:100%;background:#fdf9f2;border:1px solid #d9e2d3;border-radius:18px;overflow:hidden;">'
-        . '<tr><td bgcolor="#fdf9f2" style="background:#fdf9f2;padding:28px 28px 20px;text-align:center;border-bottom:3px solid #b08d57;">'
-        . $logo
-        . '<div style="font-family:Georgia,serif;font-size:18px;letter-spacing:5px;color:#2f4033;">BELLA VISTA</div>'
-        . '<div style="font-size:11px;letter-spacing:6px;color:#5d6a5f;margin-top:4px;">OASIS SPA</div>'
+        . '<tr><td bgcolor="#fdf9f2" align="center" style="background:#fdf9f2;padding:26px 28px 20px;text-align:center;border-bottom:3px solid #b08d57;">'
+        . $brand
         . '</td></tr>'
         . '<tr><td style="padding:30px 28px;">'
         . '<h1 style="margin:0 0 10px;font-family:Georgia,serif;font-size:27px;font-weight:normal;color:#2f4033;">' . bv_mail_h($heading) . '</h1>'
@@ -309,25 +344,31 @@ function bv_email_code_box(string $code): string
 function bv_email_notice_box(string $title, string $text): string
 {
     return '<div style="margin:18px 0 0;padding:16px 18px;border-radius:12px;background:#eaf0e7;border-left:4px solid #b08d57;color:#2f4033;font-size:14px;line-height:1.6;">'
-         . '<strong>' . bv_mail_h($title) . '</strong><br>' . bv_mail_h($text) . '</div>';
+         . ($title !== '' ? '<strong>' . bv_mail_h($title) . '</strong><br>' : '') . bv_mail_h($text) . '</div>';
 }
 
 /**
  * Email sent right after the customer confirms their booking request.
  * $booking keys: code, name, date (Y-m-d), time (H:i), guests, items [[name, line_total]...],
- *                total, down_payment, method (cash|ewallet|bank), provider, reference, hold_hours
+ *                total, down_payment, method (cash|ewallet|bank), provider, reference, hold_hours,
+ *                booked_at (optional, Y-m-d H:i:s; defaults to the moment the email is made)
  * Returns [subject, html, text].
  *
  * Payment wording:
  *   cash (pay at the store) -> no down payment; the full amount is paid at the spa on the appointment day
  *   online, 30% down        -> down payment + balance at the spa
  *   online, full payment    -> paid in full, nothing left to pay at the spa
+ *
+ * Every booking shows a note box at the bottom:
+ *   cash   -> "Next step: pay at the spa" + instructions
+ *   online -> "We received your payment details..." (no heading, no reference number)
  */
 function bv_email_booking_received(array $booking): array
 {
     $firstName = explode(' ', trim($booking['name']))[0];
     $when = date('l, F j, Y', strtotime($booking['date']));
     $time = date('g:i A', strtotime($booking['time']));
+    $bookedOn = bv_mail_booked_on($booking);
     $total = (float)$booking['total'];
     $paid = (float)$booking['down_payment'];
     $isCash = $booking['method'] === 'cash';
@@ -340,11 +381,11 @@ function bv_email_booking_received(array $booking): array
         $nextTitle = 'Next step: pay at the spa';
         $nextText = 'No payment is needed now. Please pay ' . bv_mail_money($total) . ' at the spa on your appointment day. Arrive about 10 minutes early and give your booking code. Our team will confirm your booking, and you will get another email as soon as it is confirmed.';
     } else {
-        $nextTitle = 'Next step: we are verifying your payment';
-        $nextText = 'We received your payment details (reference ' . $booking['reference'] . '). Our team will check them, and you will get another email as soon as your booking is confirmed.';
+        $nextTitle = '';   // no heading for online payments, just the note
+        $nextText = 'We received your payment details. Our team will check them, and you will get another email as soon as your booking is confirmed.';
     }
 
-    $rows = [['Date', $when], ['Time', $time], ['Guests', (string)$booking['guests']]];
+    $rows = [['Booked on', $bookedOn], ['Date', $when], ['Time', $time], ['Guests', (string)$booking['guests']]];
     foreach ($booking['items'] as [$itemName, $lineTotal]) {
         $rows[] = [$itemName, bv_mail_money($lineTotal)];
     }
@@ -358,10 +399,12 @@ function bv_email_booking_received(array $booking): array
         $rows[] = ['Balance at the spa', bv_mail_money($balance)];
     }
 
+    $noticeHtml = bv_email_notice_box($nextTitle, $nextText);
+
     $html = bv_email_layout(
         'Thank you, ' . $firstName . '.',
         'We received your booking request. Keep your booking code: together with this email address it lets you check your booking status anytime.',
-        bv_email_code_box($booking['code']) . bv_email_rows($rows) . bv_email_notice_box($nextTitle, $nextText),
+        bv_email_code_box($booking['code']) . bv_email_rows($rows) . $noticeHtml,
         'Track my booking',
         $trackUrl
     );
@@ -369,6 +412,7 @@ function bv_email_booking_received(array $booking): array
     $text = "Thank you, $firstName.\n\n"
           . "We received your booking request.\n"
           . "Booking code: {$booking['code']}\n"
+          . "Booked on: $bookedOn\n"
           . "Date: $when at $time\n"
           . "Guests: {$booking['guests']}\n"
           . 'Total: ' . bv_mail_money($total) . "\n";
@@ -380,8 +424,8 @@ function bv_email_booking_received(array $booking): array
         $text .= 'Down payment: ' . bv_mail_money($paid) . "\n"
                . 'Balance at the spa: ' . bv_mail_money($balance) . "\n";
     }
-    $text .= "\n$nextTitle\n$nextText\n\n"
-           . "Track your booking (use this email address): $trackUrl\n\n"
+    $text .= "\n" . ($nextTitle !== '' ? "$nextTitle\n" : '') . "$nextText\n";
+    $text .= "\nTrack your booking (use this email address): $trackUrl\n\n"
            . $spa['address'] . "\n" . $spa['hours'] . ' - ' . $spa['phone'] . "\n";
 
     return ['Your booking request ' . $booking['code'] . ' - Bella Vista Oasis Spa', $html, $text];
