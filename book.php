@@ -840,7 +840,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 
 .choice-card .choice-facts .fact.price { white-space: nowrap; line-height: 1.1; }
 .choice-card .choice-facts .fact.price small { margin-left: 3px; font-family: var(--bv-font-body); font-size: 11.5px; font-weight: 400; letter-spacing: .02em; opacity: .85; }
-.variant-wrap { grid-column: 1 / -1; order: 3; display: block; margin: 0 0 6px; }
+.variant-wrap { grid-column: 1 / -1; order: 6; display: block; margin: 10px 0 0; }
 .summary-split span { color: var(--bv-muted); font-size: 11.5px; }
 .summary-split strong { color: var(--bv-brown); font-size: 15px; }
 .summary-meta dt { color: var(--bv-muted); }
@@ -1202,7 +1202,7 @@ body.booking-page { overflow-x: hidden; }
                         <strong class="choice-name"><?= e($p['name']) ?></strong>
                         <span class="choice-desc"><?= e($p['description'] ?? '') ?></span>
                         <?php if (count($vars) > 1): ?>
-                        <span class="variant-wrap guest-assign-wrap">
+                        <span class="variant-wrap guest-assign-wrap" hidden>
                             <button type="button" class="guest-dd-trigger js-variant-trigger" aria-expanded="false">
                                 <span>Number of guests: <strong class="js-variant-label"><?= (int)$firstVar['guests'] ?> guests</strong></span><span>▾</span>
                             </button>
@@ -1664,6 +1664,16 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
             if (vLbl) vLbl.textContent = g + ' guests';
             card.querySelectorAll('.js-variant-opt').forEach(o => o.classList.toggle('active', +o.dataset.guests === g));
             card.classList.toggle('selected', isSel);
+            // The "Number of guests" dropdown only shows after the package is added
+            const vWrap = card.querySelector('.variant-wrap');
+            if (vWrap) {
+                vWrap.hidden = !isSel;
+                if (!isSel) {
+                    const vm = card.querySelector('.js-variant-menu');
+                    if (vm) vm.hidden = true;
+                    card.classList.remove('is-dd-open');
+                }
+            }
         });
     }
 
@@ -1764,6 +1774,15 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
                 handleAccommodationChange(+guestsInput.value || null, false);
             } else {
                 choosePackage(card, +card.dataset.variant);
+                updateSummary();
+                // Open the guest-count dropdown right after "Added" so the customer picks 4 or 6 guests
+                const vMenu = card.querySelector('.js-variant-menu');
+                if (vMenu) {
+                    closeAllGuestMenus();
+                    vMenu.hidden = false;
+                    card.classList.add('is-dd-open');
+                }
+                return;
             }
             updateSummary();
         });
