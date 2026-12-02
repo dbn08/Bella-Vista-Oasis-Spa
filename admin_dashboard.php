@@ -4,24 +4,7 @@ require_once 'mailer.php';
 
 /* ---------- Access control ---------- */
 if (empty($_SESSION['admin_id'])) {
-    $loginError = '';
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['op'] ?? '') === 'login') {
-        $st = $pdo->prepare('SELECT id, username, password_hash FROM admins WHERE username = ?');
-        $st->execute([trim($_POST['username'] ?? '')]);
-        $admin = $st->fetch();
-        if ($admin && password_verify((string)($_POST['password'] ?? ''), $admin['password_hash'])) {
-            session_regenerate_id(true);
-            $_SESSION['admin_id'] = (int)$admin['id'];
-            $_SESSION['admin_username'] = $admin['username'];
-            header('Location: admin_dashboard.php');
-            exit;
-        }
-        usleep(400000);
-        $loginError = 'Invalid username or password.';
-    }
-    $loginNotice = $_SESSION['flash'] ?? null;
-    unset($_SESSION['flash']);
-    bv_render_login($loginError, $loginNotice);
+    header('Location: admin_login.php');
     exit;
 }
 $adminName = $_SESSION['admin_username'] ?? 'admin';
@@ -95,51 +78,6 @@ function bv_back(string $qs): void {
     header('Location: admin_dashboard.php' . ($qs !== '' ? '?' . $qs : ''));
     exit;
 }
-
-/* Sign-in screen */
-function bv_render_login(string $error, ?array $notice): void { ?>
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin sign in | Bella Vista Oasis Spa</title>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-* { box-sizing:border-box; }
-body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;
-       background:linear-gradient(160deg,#f7f1e8,#eadcc8); font-family:"Jost",system-ui,sans-serif; color:#3f2d20; }
-.box { width:min(420px,100%); background:#fffdf9; border:1px solid #e8dccb; border-radius:28px; padding:40px 36px; box-shadow:0 24px 60px rgba(63,45,32,.14); }
-.mark { width:96px; height:66px; margin:0 auto 16px; background:#5a4030; -webkit-mask:url('assets/images/logo-transparent.png') center/contain no-repeat; mask:url('assets/images/logo-transparent.png') center/contain no-repeat; }
-h1 { margin:0; text-align:center; font-family:"Cormorant Garamond",Georgia,serif; font-weight:600; font-size:30px; letter-spacing:.18em; }
-.sub { text-align:center; font-size:12px; letter-spacing:.3em; color:#6f5f52; margin:4px 0 28px; }
-label { display:block; font-size:13px; font-weight:500; margin-bottom:16px; }
-input { width:100%; margin-top:6px; font:inherit; padding:13px 18px; border:1px solid #e8dccb; border-radius:999px; background:#fff; color:#3f2d20; }
-input:focus { outline:2px solid rgba(100,133,104,.35); border-color:#648568; }
-button { width:100%; height:44px; margin-top:8px; font:inherit; font-size:13px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; border:0; border-radius:999px; background:#5a4030; color:#fff; cursor:pointer; }
-button:hover { background:#46301f; }
-.msg { padding:11px 16px; border-radius:14px; font-size:14px; margin-bottom:18px; }
-.msg.err { background:#fbeceb; color:#b83232; border:1px solid #f0c9c6; }
-.msg.ok { background:#eaf1e8; color:#3f6644; border:1px solid #cfe0cc; }
-.back { display:block; text-align:center; margin-top:20px; font-size:13px; color:#6f5f52; text-decoration:none; }
-</style>
-</head>
-<body>
-<form class="box" method="post" autocomplete="off">
-    <div class="mark" role="img" aria-label="Bella Vista"></div>
-    <h1>BELLA VISTA</h1>
-    <div class="sub">OASIS SPA · ADMIN</div>
-    <?php if ($notice): ?><div class="msg <?= $notice[0] === 'success' ? 'ok' : 'err' ?>"><?= bv_h($notice[1]) ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="msg err"><?= bv_h($error) ?></div><?php endif; ?>
-    <input type="hidden" name="op" value="login">
-    <label>Username<input type="text" name="username" required autofocus></label>
-    <label>Password<input type="password" name="password" required></label>
-    <button type="submit">Sign in</button>
-    <a class="back" href="index.php">← Back to website</a>
-</form>
-</body>
-</html>
-<?php }
 
 function bv_stats(PDO $pdo): array {
     $r = $pdo->query("SELECT COUNT(*) AS total,
@@ -322,7 +260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['csrf']);
         session_regenerate_id(true);
         bv_flash('success', 'Logged out.');
-        header('Location: admin_dashboard.php');
+        header('Location: admin_login.php');
         exit;
     }
 
