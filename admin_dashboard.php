@@ -1057,7 +1057,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 /* ---------- Page data ---------- */
-$validTabs = ['overview', 'appointments', 'rooms', 'services', 'packages', 'addons', 'payments', 'admins', 'preview', 'walkin'];
+$validTabs = ['overview', 'appointments', 'rooms', 'services', 'packages', 'addons', 'payments', 'analytics', 'admins', 'preview', 'walkin'];
 $tab = in_array($_GET['tab'] ?? '', $validTabs, true) ? $_GET['tab'] : 'overview';
 $fSvcCat = isset($_GET['cat']) && isset($serviceCategories[$_GET['cat']]) ? $_GET['cat'] : 'all';
 /* Spa Packages filter by room type: 'any' = show every group */
@@ -1513,6 +1513,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             <a href="?tab=packages" class="<?= $tab === 'packages' ? 'active' : '' ?>">Spa Packages</a>
             <a href="?tab=addons" class="<?= $tab === 'addons' ? 'active' : '' ?>">Add-ons</a>
             <a href="?tab=payments" class="<?= $tab === 'payments' ? 'active' : '' ?>">Payments</a>
+            <a href="?tab=analytics" class="<?= $tab === 'analytics' ? 'active' : '' ?>">Analytics</a>
             <a href="?tab=admins" class="<?= $tab === 'admins' ? 'active' : '' ?>">Admins</a>
             <a href="?tab=preview" class="<?= $tab === 'preview' ? 'active' : '' ?>">Booking page</a>
         </nav>
@@ -1726,6 +1727,9 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
         </div>
     <?php endif; ?>
     <?php endif; ?>
+
+<?php elseif ($tab === 'analytics'): ?>
+    <?php include __DIR__ . '/admin_analytics.php'; ?>
 
 <?php elseif ($tab === 'rooms'): ?>
     <div class="page-head">
