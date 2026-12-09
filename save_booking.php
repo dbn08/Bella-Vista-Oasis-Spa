@@ -19,10 +19,17 @@ function fail_booking(string $msg, int $step = 1, string $field = ''): void
     exit;
 }
 
-/* Only a signed-in customer with a verified email can book (staff walk-ins from the admin dashboard are exempt). */
+/* Only a signed-in customer with a verified, existing email can book (staff walk-ins from the admin dashboard are exempt). */
 $isStaffWalkin = !empty($_SESSION['admin_id']) && !empty($_POST['walkin']);
-if (!$isStaffWalkin && !is_customer()) {
-    fail_booking('Please sign up or log in with a verified email to complete your booking.', 1);
+if (!$isStaffWalkin) {
+    if (!is_customer()) {
+        fail_booking('Please sign up or log in with a verified email to complete your booking.', 1);
+    }
+    // Checked against the database: the account must exist and its email must have been verified with the emailed code.
+    if (!bv_customer_is_verified($pdo)) {
+        bv_customer_logout_session();
+        fail_booking(BV_EMAIL_MUST_EXIST . ' Please sign up or log in with a verified email.', 1, 'email');
+    }
 }
 $customerId = is_customer() ? (int)$_SESSION['customer_id'] : null;
 
@@ -260,7 +267,12 @@ if ($slotTaken) {
 $name  = trim((string)($_POST['customer_name'] ?? ''));
 $email = trim((string)($_POST['email'] ?? ''));
 if ($customerId !== null) {
-    $email = (string)$_SESSION['customer_email'];   // always the verified address, whatever the form says
+    // The booking email must be the verified address of the signed-in account. Any other address is not verified.
+    $verifiedEmail = (string)$_SESSION['customer_email'];
+    if ($email !== '' && strtolower($email) !== strtolower($verifiedEmail)) {
+        fail_booking(BV_EMAIL_MUST_EXIST, 3, 'email');
+    }
+    $email = $verifiedEmail;
 }
 $phone = preg_replace('/\D/', '', (string)($_POST['phone'] ?? ''));
 $notes = trim((string)($_POST['notes'] ?? ''));
@@ -270,6 +282,10 @@ if ($name === '' || mb_strlen($name) > 120 || !preg_match("/^\p{L}[\p{L}\s.'-]*$
 }
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150) {
     fail_booking('Please enter a valid email address.', 3, 'email');
+}
+// The email's domain must really exist (also applies to staff walk-ins, which have no verification step).
+if (!bv_email_domain_exists($email)) {
+    fail_booking(BV_EMAIL_MUST_EXIST, 3, 'email');
 }
 if (!preg_match('/^(09\d{9}|639\d{9})$/', $phone)) {
     fail_booking('Please enter a valid PH mobile number (09XXXXXXXXX).', 3, 'phone');
