@@ -1,6 +1,7 @@
 <?php
 require_once 'config.php';
 require_once 'mailer.php';
+date_default_timezone_set('Asia/Manila');   // Philippine time for receipts and schedules
 
 /* ---------- Access control ---------- */
 if (empty($_SESSION['admin_id'])) {
@@ -52,6 +53,9 @@ bv_ensure_col($pdo, 'rooms', 'amenities', "TEXT NULL");
 bv_ensure_col($pdo, 'appointments', 'room_id', "INT NULL");
 bv_ensure_col($pdo, 'appointments', 'payment_plan', "VARCHAR(30) DEFAULT 'downpayment'");
 bv_ensure_col($pdo, 'appointment_items', 'guest_no', "INT NULL");
+bv_ensure_col($pdo, 'appointments', 'receipt_at', "DATETIME NULL");
+bv_ensure_col($pdo, 'appointments', 'cash_received', "DECIMAL(10,2) NULL");
+bv_ensure_col($pdo, 'appointments', 'receipt_emailed_at', "DATETIME NULL");
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS package_variants (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -137,6 +141,7 @@ function bv_notify(PDO $pdo, int $id, string $status): array {
     $st->execute([$id]);
     $a = $st->fetch();
     if (!$a) return ['sent' => null, 'error' => 'Booking record not found.'];
+    if ($a['payment_method'] === 'cash') return ['sent' => null, 'error' => ''];   // pay at the store: no emails
     if (empty($a['email']) || !filter_var($a['email'], FILTER_VALIDATE_EMAIL)) {
         return ['sent' => false, 'error' => 'Invalid or missing guest email.'];
     }
@@ -240,6 +245,162 @@ function bv_remove_file(?string $path, string $prefix): void {
 }
 
 /* ---------- Live stats ---------- */
+/* ---------- Cash screen (POS) for "Pay at the store" ---------- */
+if (isset($_GET['pos'])) {
+    $st = $pdo->prepare("SELECT * FROM appointments WHERE id = ? AND payment_method = 'cash' AND payment_status IN ('unpaid', 'pending') AND status <> 'Cancelled'");
+    $st->execute([(int)$_GET['pos']]);
+    $r = $st->fetch();
+    if (!$r) bv_back('tab=appointments');
+    $st = $pdo->prepare('SELECT item_name, line_total FROM appointment_items WHERE appointment_id = ?');
+    $st->execute([$r['id']]);
+    $total = (float)$r['total_price'];
+    $flash = $_SESSION['flash'] ?? null; unset($_SESSION['flash']);
+    ?>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cash payment <?= bv_h($r['booking_code']) ?></title>
+<style>
+body { margin:0; padding:24px; background:#f7f1e8; color:#3f2d20; font:15px/1.5 "Jost", system-ui, sans-serif; }
+.pos { max-width:420px; margin:0 auto; padding:24px; background:#fffdf9; border:1px solid #e8dccb; border-radius:14px; }
+h1 { margin:0 0 4px; font:600 28px "Cormorant Garamond", Georgia, serif; }
+.row { display:flex; justify-content:space-between; gap:12px; padding:5px 0; }
+.big { font-size:22px; font-weight:700; border-top:1px dashed #b8aa9a; margin-top:8px; padding-top:10px; }
+input[type=number] { box-sizing:border-box; width:100%; margin:6px 0; padding:12px; font:600 22px inherit; text-align:right; border:1px solid #b8aa9a; border-radius:10px; }
+button { width:100%; margin-top:12px; padding:13px; border:0; border-radius:999px; background:#5a4030; color:#fff; font:inherit; cursor:pointer; }
+a { display:block; margin-top:12px; text-align:center; color:#5a4030; }
+.err { color:#b83232; }
+</style></head><body>
+<form class="pos" method="post" action="admin_dashboard.php">
+    <h1>Cash payment</h1>
+    <div><?= bv_h($r['customer_name']) ?>, <?= bv_h($r['booking_code']) ?></div>
+    <?php if ($flash && $flash[0] === 'error'): ?><p class="err"><?= bv_h($flash[1]) ?></p><?php endif; ?>
+    <?php foreach ($st->fetchAll() as $l): ?><div class="row"><span><?= bv_h($l['item_name']) ?></span><span><?= bv_money($l['line_total']) ?></span></div><?php endforeach; ?>
+    <div class="row big"><span>Total</span><span><?= bv_money($total) ?></span></div>
+    <input type="hidden" name="csrf" value="<?= bv_h($csrf) ?>"><input type="hidden" name="op" value="pos_pay">
+    <input type="hidden" name="appointment_id" value="<?= (int)$r['id'] ?>">
+    <label for="cash">Cash received</label>
+    <input type="number" id="cash" name="cash" min="<?= number_format($total, 2, '.', '') ?>" step="0.01" required autofocus>
+    <div class="row big"><span>Change</span><span id="change">₱0.00</span></div>
+    <button type="submit">Complete payment</button>
+    <a href="admin_dashboard.php?tab=appointments">Pay later</a>
+</form>
+<script>
+document.getElementById('cash').addEventListener('input', e => {
+    const c = Math.max((+e.target.value || 0) - <?= json_encode($total) ?>, 0);
+    document.getElementById('change').textContent = '₱' + c.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+});
+</script>
+</body></html>
+<?php
+    exit;
+}
+
+/* ---------- Receipt for "Pay at the store" (admin only: this file already requires an admin login) ---------- */
+if (isset($_GET['receipt'])) {
+    $rid = (int)$_GET['receipt'];
+    $st = $pdo->prepare("SELECT * FROM appointments WHERE id = ? AND payment_method = 'cash' AND payment_status = 'verified'");
+    $st->execute([$rid]);
+    $r = $st->fetch();
+    if (!$r) { bv_flash('error', 'A receipt is available only for a paid "Pay at the store" booking.'); bv_back('tab=appointments'); }
+    if (empty($r['receipt_at'])) {
+        $r['receipt_at'] = date('Y-m-d H:i:s');
+        $pdo->prepare('UPDATE appointments SET receipt_at = ? WHERE id = ?')->execute([$r['receipt_at'], $rid]);
+    }
+    $st = $pdo->prepare('SELECT item_name, line_total FROM appointment_items WHERE appointment_id = ?');
+    $st->execute([$rid]);
+    $lines = $st->fetchAll();
+    $other = round((float)$r['total_price'] - array_sum(array_column($lines, 'line_total')), 2);
+    if ($other > 0) $lines[] = ['item_name' => $lines ? 'Room / other charges' : 'Spa booking', 'line_total' => $other];
+
+    /* Email the receipt to the guest once per payment, as proof */
+    $mailNote = 'Receipt already emailed to ' . $r['email'];
+    if (empty($r['receipt_emailed_at']) || $r['receipt_emailed_at'] < $r['receipt_at']) {
+        $info = [
+            'Receipt no.' => 'R-' . $r['booking_code'],
+            'Date paid'   => date('M j, Y g:i A', strtotime($r['receipt_at'])),
+            'Guest'       => $r['customer_name'],
+            'Schedule'    => date('M j, Y g:i A', strtotime($r['appointment_date'] . ' ' . $r['appointment_time'])),
+        ];
+        $rowsOut = [];
+        foreach ($info as $k => $v) $rowsOut[] = [$k, $v];
+        foreach ($lines as $l) $rowsOut[] = [$l['item_name'], bv_money($l['line_total'])];
+        $rowsOut[] = ['Total paid', bv_money($r['total_price'])];
+        $rowsOut[] = ['Payment method', 'Pay at the store'];
+        if ($r['cash_received'] !== null && $r['cash_received'] >= $r['total_price']) {
+            $rowsOut[] = ['Cash received', bv_money($r['cash_received'])];
+            $rowsOut[] = ['Change', bv_money($r['cash_received'] - $r['total_price'])];
+        }
+        $html = '<div style="max-width:420px;margin:auto;padding:24px;border-top:6px solid #5f7f66;background:#fffdf9;color:#1f2e24;font-family:Arial,sans-serif">'
+              . '<h2 style="text-align:center;letter-spacing:3px;margin:0">BELLA VISTA</h2><p style="text-align:center;color:#5f7f66">Oasis Spa<br>Payment Receipt</p><table style="width:100%;font-size:14px">';
+        $text = "BELLA VISTA OASIS SPA\nPayment Receipt\n\n";
+        foreach ($rowsOut as [$k, $v]) {
+            $html .= '<tr><td style="padding:4px 0">' . bv_h($k) . '</td><td style="text-align:right">' . bv_h($v) . '</td></tr>';
+            $text .= $k . ': ' . $v . "\n";
+        }
+        $html .= '</table><p style="text-align:center">Thank you!</p></div>';
+
+        $sent = false;
+        try {
+            if (function_exists('bv_send_mail') && filter_var($r['email'], FILTER_VALIDATE_EMAIL)) {
+                $res = bv_send_mail($r['email'], $r['customer_name'], 'Your payment receipt R-' . $r['booking_code'], $html, $text);
+                $sent = is_array($res) ? (bool)($res[0] ?? false) : (bool)$res;
+            }
+        } catch (Throwable $e) {
+            error_log('receipt email: ' . $e->getMessage());
+        }
+        if ($sent) $pdo->prepare('UPDATE appointments SET receipt_emailed_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s'), $rid]);
+        $mailNote = $sent ? 'Receipt emailed to ' . $r['email'] : 'Email not sent. Refresh this page to try again.';
+    }
+    ?>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt <?= bv_h($r['booking_code']) ?></title>
+<style>
+* { box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; background:#f4f6ee; color:#1f2e24; font:14px/1.5 "Jost", system-ui, sans-serif; }
+.slip { width:100%; max-width:380px; padding:24px; background:#fffdf9; border:1px solid #dbe5d6; border-top:6px solid #5f7f66; border-radius:14px; }
+.logo-row { display:flex; align-items:center; justify-content:center; gap:12px; }
+.logo { width:64px; height:44px; flex-shrink:0; background:#5f7f66; -webkit-mask:url('assets/images/logo-transparent.png') center/contain no-repeat; mask:url('assets/images/logo-transparent.png') center/contain no-repeat; }
+h1 { margin:0; font:600 22px/1.1 "Cormorant Garamond", Georgia, serif; letter-spacing:.15em; }
+h1 small { display:block; margin-top:4px; font:400 10px "Jost", system-ui, sans-serif; letter-spacing:.3em; color:#5f7f66; }
+p { margin:14px 0; text-align:center; color:#5f7f66; }
+table { width:100%; border-collapse:collapse; margin-bottom:12px; }
+td { padding:4px 0; vertical-align:top; } td + td { text-align:right; }
+.items { border-block:1px dashed #a9bca4; } .total td { font-size:17px; font-weight:700; color:#2f4a37; }
+.bar { display:flex; justify-content:center; gap:10px; margin-top:16px; }
+.bar > * { padding:9px 20px; border:1px solid #2f4a37; border-radius:999px; background:#2f4a37; color:#fff; font:inherit; text-decoration:none; cursor:pointer; }
+.bar a { background:transparent; color:#2f4a37; }
+@media print { body { display:block; min-height:0; padding:0; background:#fff; } .slip { margin:0 auto; border:0; } .bar { display:none; } }
+</style></head><body>
+<div class="slip">
+    <div class="logo-row"><span class="logo" role="img" aria-label="Bella Vista logo"></span><h1>BELLA VISTA<small>OASIS SPA</small></h1></div>
+    <p>Payment Receipt</p>
+    <table>
+        <tr><td>Receipt no.</td><td>R-<?= bv_h($r['booking_code']) ?></td></tr>
+        <tr><td>Date paid</td><td><?= date('M j, Y g:i A', strtotime($r['receipt_at'])) ?></td></tr>
+        <tr><td>Guest</td><td><?= bv_h($r['customer_name']) ?></td></tr>
+        <tr><td>Schedule</td><td><?= date('M j, Y g:i A', strtotime($r['appointment_date'] . ' ' . $r['appointment_time'])) ?></td></tr>
+    </table>
+    <table class="items">
+        <?php foreach ($lines as $l): ?><tr><td><?= bv_h($l['item_name']) ?></td><td><?= bv_money($l['line_total']) ?></td></tr><?php endforeach; ?>
+    </table>
+    <table>
+        <tr class="total"><td>Total paid</td><td><?= bv_money($r['total_price']) ?></td></tr>
+        <tr><td>Payment method</td><td>Pay at the store</td></tr>
+        <?php if ($r['cash_received'] !== null && $r['cash_received'] >= $r['total_price']): ?>
+        <tr><td>Cash received</td><td><?= bv_money($r['cash_received']) ?></td></tr>
+        <tr><td>Change</td><td><?= bv_money($r['cash_received'] - $r['total_price']) ?></td></tr>
+        <?php endif; ?>
+    </table>
+    <p>Thank you!</p>
+</div>
+<div class="bar" style="margin-bottom:-6px"><small><?= bv_h($mailNote) ?></small></div>
+<div class="bar"><button type="button" onclick="window.print()">Print receipt</button><a href="admin_dashboard.php?tab=appointments">Back</a></div>
+</body></html>
+<?php
+    exit;
+}
+
 if (($_GET['ajax'] ?? '') === 'stats') {
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
@@ -265,6 +426,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
+        /* ----- walk-in just saved: record the cash entered and issue the receipt ----- */
+        if ($op === 'walkin_pay') {
+            $code = (string)($_POST['code'] ?? '');
+            $cash = round((float)($_POST['cash'] ?? 0), 2);
+            $st = $pdo->prepare('SELECT id, payment_method, payment_status, total_price FROM appointments WHERE booking_code = ?');
+            $st->execute([$code]);
+            $w = $st->fetch();
+            if (!$w || $w['payment_method'] !== 'cash') {   // online payment: tracking page, as before
+                header('Location: track.php?new=1&code=' . urlencode($code));
+                exit;
+            }
+            if ($w['payment_status'] !== 'unpaid' || $cash < (float)$w['total_price']) bv_back('pos=' . (int)$w['id']);
+            $pdo->prepare("UPDATE appointments SET payment_status = 'verified', status = IF(status = 'Pending', 'Confirmed', status), cash_received = ?, receipt_at = ? WHERE id = ?")
+                ->execute([$cash, date('Y-m-d H:i:s'), $w['id']]);
+            bv_back('receipt=' . (int)$w['id']);
+        }
+
+        /* ----- cash screen: complete a pay-at-the-store payment ----- */
+        if ($op === 'pos_pay') {
+            $id = (int)($_POST['appointment_id'] ?? 0);
+            $cash = round((float)($_POST['cash'] ?? 0), 2);
+            $st = $pdo->prepare("SELECT total_price FROM appointments WHERE id = ? AND payment_method = 'cash' AND payment_status IN ('unpaid', 'pending') AND status <> 'Cancelled'");
+            $st->execute([$id]);
+            $due = $st->fetchColumn();
+            if ($due === false) bv_back('tab=appointments');
+            if ($cash < (float)$due) {
+                bv_flash('error', 'Cash received is less than the total.');
+                bv_back('pos=' . $id);
+            }
+            $pdo->prepare("UPDATE appointments SET payment_status = 'verified', status = IF(status = 'Pending', 'Confirmed', status), cash_received = ?, receipt_at = ? WHERE id = ?")
+                ->execute([$cash, date('Y-m-d H:i:s'), $id]);
+            bv_back('receipt=' . $id);
+        }
+
         /* ----- quick status changes ----- */
         if ($op === 'set_status') {
             $id = (int)($_POST['appointment_id'] ?? 0);
@@ -297,6 +492,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($id && in_array($ps, $payStatuses, true)) {
                 $pdo->prepare('UPDATE appointments SET payment_status = ? WHERE id = ?')->execute([$ps, $id]);
                 $msg = 'Payment marked as ' . $ps . '.';
+                if ($ps !== 'verified') $pdo->prepare('UPDATE appointments SET receipt_at = NULL WHERE id = ?')->execute([$id]);
                 $notifyInfo = ['sent' => null, 'error' => ''];
                 if ($ps === 'verified') {
                     $cur = $pdo->prepare('SELECT status, appointment_date, appointment_time, room_id FROM appointments WHERE id = ?');
@@ -310,6 +506,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 bv_flash($notifyInfo['sent'] === false ? 'error' : 'success', $msg);
+                $chk = $pdo->prepare("SELECT 1 FROM appointments WHERE id = ? AND payment_method = 'cash' AND payment_status = 'verified'");
+                $chk->execute([$id]);
+                if ($chk->fetch()) bv_back('receipt=' . $id);
             }
             bv_back($back);
         }
@@ -532,6 +731,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notifyInfo = bv_notify($pdo, $id, $status);
             }
             bv_flash($notifyInfo['sent'] === false ? 'error' : 'success', $msg . bv_email_note($notifyInfo));
+            // New pay-at-the-store booking: open the cash screen (or the receipt if already marked paid)
+            if (!$orig && $method === 'cash' && $status !== 'Cancelled' && $payStatus !== 'refunded') {
+                bv_back(($payStatus === 'verified' ? 'receipt=' : 'pos=') . $id);
+            }
             bv_back($back);
         }
 
@@ -854,7 +1057,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 /* ---------- Page data ---------- */
-$validTabs = ['overview', 'appointments', 'rooms', 'services', 'packages', 'addons', 'payments', 'admins', 'preview'];
+$validTabs = ['overview', 'appointments', 'rooms', 'services', 'packages', 'addons', 'payments', 'admins', 'preview', 'walkin'];
 $tab = in_array($_GET['tab'] ?? '', $validTabs, true) ? $_GET['tab'] : 'overview';
 $fSvcCat = isset($_GET['cat']) && isset($serviceCategories[$_GET['cat']]) ? $_GET['cat'] : 'all';
 /* Spa Packages filter by room type: 'any' = show every group */
@@ -1324,7 +1527,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
     </div>
 </header>
 
-<main class="wrap<?= $tab === 'preview' ? ' wrap-full' : '' ?>">
+<main class="wrap<?= in_array($tab, ['preview', 'walkin'], true) ? ' wrap-full' : '' ?>">
 <?php if ($flash): ?>
     <div class="toast <?= bv_h($flash[0]) ?>"><span><?= bv_h($flash[1]) ?></span></div>
 <?php endif; ?>
@@ -1336,7 +1539,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             <h1>Good day, <?= bv_h($adminName) ?>.</h1>
             <p><?= bv_h($todayLabel) ?> · <span class="live-dot"></span>Live overview</p>
         </div>
-        <a class="btn" href="book.php?walkin=1">+ New booking</a>
+        <a class="btn" href="?tab=walkin">+ New booking</a>
     </div>
 
     <section class="stats">
@@ -1401,7 +1604,7 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
             <h1>Appointments</h1>
             <p><?= $totalRows ?> record<?= $totalRows === 1 ? '' : 's' ?></p>
         </div>
-        <a class="btn" href="book.php?walkin=1">+ New booking</a>
+        <a class="btn" href="?tab=walkin">+ New booking</a>
     </div>
 
     <form class="filters" method="get">
@@ -1476,6 +1679,11 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
                         <small>30% Down <?= bv_money($dueVal) ?> · Bal <?= bv_money(max($totalVal - $dueVal, 0)) ?><?= $a['reference_no'] ? ' · Ref ' . bv_h($a['reference_no']) : '' ?></small>
                     <?php endif; ?>
                     <?php if (!empty($a['proof_image'])): ?><small><a class="proof-link" href="<?= bv_h($a['proof_image']) ?>" target="_blank">View proof ↗</a></small><?php elseif ($pm !== 'cash'): ?><small class="muted">No proof file attached</small><?php endif; ?>
+                    <?php if ($pm === 'cash' && $a['payment_status'] === 'verified'): ?>
+                        <a class="btn btn-sm" style="margin-top:6px" href="?receipt=<?= (int)$a['id'] ?>">View receipt</a>
+                    <?php elseif ($pm === 'cash' && $a['payment_status'] !== 'refunded' && $a['status'] !== 'Cancelled'): ?>
+                        <a class="btn btn-sm" style="margin-top:6px" href="?pos=<?= (int)$a['id'] ?>">Receive payment</a>
+                    <?php endif; ?>
                     <form method="post" class="inline" style="margin-top:6px;display:block">
                         <input type="hidden" name="csrf" value="<?= bv_h($csrf) ?>"><input type="hidden" name="back" value="<?= bv_h($backQs) ?>">
                         <input type="hidden" name="op" value="set_pay_status"><input type="hidden" name="appointment_id" value="<?= (int)$a['id'] ?>">
@@ -1610,6 +1818,82 @@ dialog.cf::backdrop { background:rgba(63,45,32,.55); }
     </table></div></div>
     <?php endif; ?>
 
+<?php elseif ($tab === 'walkin'): ?>
+    <!-- Same booking page as before (book.php?walkin=1); after saving, pay-at-the-store goes to the cash screen -->
+    <iframe class="preview-frame" id="walkinFrame" src="book.php?walkin=1" title="New walk-in booking"></iframe>
+    <form method="post" id="walkinPay" hidden>
+        <input type="hidden" name="csrf" value="<?= bv_h($csrf) ?>"><input type="hidden" name="op" value="walkin_pay">
+        <input type="hidden" name="code"><input type="hidden" name="cash">
+    </form>
+    <script>
+    (() => {
+        let cash = 0, clock = null;
+        const peso = n => '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        /* Adds the cash register to the Payment step (admin walk-in only) */
+        function addPos(doc) {
+            const box = doc.querySelector('.pay-detail[data-method="cash"]'), total = doc.querySelector('.js-balance');
+            if (!box || !total) return;
+            cash = 0;
+            box.innerHTML = '<div class="pay-amounts"><div><span>Amount to pay</span><strong id="posDue"></strong></div>'
+                + '<div><span>Change</span><strong id="posChange"></strong></div></div>'
+                + '<label class="pay-label" style="margin-top:14px">Amount received'
+                + '<input type="number" id="posCash" min="0" step="0.01" placeholder="0.00" style="box-sizing:border-box;width:100%;margin-top:6px;padding:12px 18px;border:1px solid #d9cfc2;border-radius:999px;font:600 18px inherit"></label>'
+                + '<small class="field-error" id="posError"></small><p class="pay-note" id="posClock"></p>';
+            const $ = id => doc.getElementById(id), grid = doc.getElementById('payAmountsGrid');
+            const due = () => +total.textContent.replace(/[^\d.]/g, '') || 0;
+            const update = () => {
+                cash = +$('posCash').value || 0;
+                $('posDue').textContent = peso(due());
+                $('posChange').textContent = peso(Math.max(cash - due(), 0));
+                $('posError').textContent = '';
+            };
+            const sync = () => { grid.style.display = box.hidden ? '' : 'none'; update(); };
+            $('posCash').addEventListener('input', update);
+            $('posCash').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+            new MutationObserver(sync).observe(total, { childList: true, characterData: true, subtree: true });
+            new MutationObserver(sync).observe(box, { attributes: true, attributeFilter: ['hidden'] });
+            sync();
+
+            clearInterval(clock);
+            const tick = () => { $('posClock').textContent = 'Date and time: ' + new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'medium' }); };
+            tick(); clock = setInterval(tick, 1000);
+
+            /* Cannot continue until enough cash is entered */
+            doc.addEventListener('click', e => {
+                if (!e.target.closest('#nextBtn, #submitBtn') || box.hidden) return;
+                const onPayment = box.offsetParent !== null || e.target.closest('#submitBtn');
+                if (onPayment && cash < due()) {
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    $('posError').textContent = 'Enter the amount received. It must cover the amount to pay.';
+                }
+            }, true);
+
+            /* No "check your email" line in the review of a cash booking */
+            const review = doc.querySelector('.review-box');
+            if (review) new MutationObserver(() => {
+                if (box.hidden) return;
+                Array.from(review.querySelectorAll('div')).filter(d => d.textContent.includes('Check your email')).forEach(d => d.remove());
+            }).observe(review, { childList: true, subtree: true });
+        }
+
+        document.getElementById('walkinFrame').addEventListener('load', e => {
+            const f = e.target, u = new URL(f.contentWindow.location.href);
+            const code = u.searchParams.get('code');
+            if (u.pathname.endsWith('/book.php')) {
+                addPos(f.contentDocument);
+            } else if (u.pathname.endsWith('/track.php') && code) {
+                f.style.visibility = 'hidden';
+                const form = document.getElementById('walkinPay');
+                form.elements.code.value = code;
+                form.elements.cash.value = cash;
+                form.submit();
+            } else if (u.pathname.endsWith('/admin_dashboard.php')) {
+                location.replace(u.href);
+            }
+        });
+    })();
+    </script>
 <?php elseif ($tab === 'preview'): ?>
     <iframe class="preview-frame" src="book.php?preview=1" title="Booking page"></iframe>
 
