@@ -79,6 +79,14 @@ switch ($action) {
         if (!valid_email($email)) {
             reply(['ok' => false, 'field' => 'email', 'error' => 'Please enter a valid email address.'], 422);
         }
+        // The email's domain must really exist (catches fake addresses before anything is saved or sent).
+        if (!bv_email_domain_exists($email)) {
+            reply(['ok' => false, 'field' => 'email', 'error' => BV_EMAIL_MUST_EXIST], 422);
+        }
+        // The mailbox itself must exist (asks the recipient's mail server; only a clear "no such user" rejects).
+        if (bv_email_mailbox_exists($email) === false) {
+            reply(['ok' => false, 'field' => 'email', 'error' => BV_EMAIL_MUST_EXIST], 422);
+        }
         if (strlen($pass) < 8 || strlen($pass) > 72) {
             reply(['ok' => false, 'field' => 'password', 'error' => 'Password must be 8 to 72 characters.'], 422);
         }
@@ -89,6 +97,7 @@ switch ($action) {
         }
 
         $hash = password_hash($pass, PASSWORD_DEFAULT);
+        $isNewRow = false;
         if ($existing) {
             // Unverified earlier attempt: let the person start over with the new details.
             $wait = resend_wait($pdo, (int)$existing['id']);
@@ -100,11 +109,16 @@ switch ($action) {
         } else {
             $pdo->prepare('INSERT INTO customers (name, email, password_hash) VALUES (?, ?, ?)')->execute([$name, $email, $hash]);
             $customer = load_customer($pdo, $email);
+            $isNewRow = true;
         }
 
         [$sent, $why] = bv_customer_send_code($pdo, $customer);
         if (!$sent) {
-            reply(['ok' => false, 'error' => 'We could not send the verification email. Please check the address and try again.'], 502);
+            // The code could not be delivered, so the address is not usable. Do not keep a brand new, never-verified row.
+            if ($isNewRow) {
+                $pdo->prepare('DELETE FROM customers WHERE id = ? AND email_verified_at IS NULL')->execute([(int)$customer['id']]);
+            }
+            reply(['ok' => false, 'field' => 'email', 'error' => BV_EMAIL_MUST_EXIST . ' We could not send the verification code to that address.'], 502);
         }
         reply(['ok' => true, 'step' => 'verify', 'email' => $email, 'wait' => BV_RESEND_SECONDS]);
 
@@ -150,7 +164,7 @@ switch ($action) {
         }
         [$sent] = bv_customer_send_code($pdo, $customer);
         if (!$sent) {
-            reply(['ok' => false, 'error' => 'We could not send the email. Please try again.'], 502);
+            reply(['ok' => false, 'error' => BV_EMAIL_MUST_EXIST . ' We could not send the email. Please try again.'], 502);
         }
         reply(['ok' => true, 'wait' => BV_RESEND_SECONDS]);
 
@@ -186,7 +200,7 @@ switch ($action) {
             if ($wait === 0) {
                 [$sent] = bv_customer_send_code($pdo, $customer);
                 if (!$sent) {
-                    reply(['ok' => false, 'error' => 'We could not send the verification email. Please try again.'], 502);
+                    reply(['ok' => false, 'error' => BV_EMAIL_MUST_EXIST . ' We could not send the verification email. Please try again.'], 502);
                 }
                 $wait = BV_RESEND_SECONDS;
             }
