@@ -2,6 +2,7 @@
 ob_start(); // buffer output so stray warnings/whitespace from config.php can never corrupt the JSON slot response
 require_once 'config.php';
 require_once 'slots_lib.php'; // shared availability rules (also used by save_booking.php)
+require_once 'customer_lib.php'; // customer accounts (sign up / verified email)
 
 // Live AJAX Slot Availability Check
 if (isset($_GET['slots'])) {
@@ -33,6 +34,9 @@ if (isset($_GET['slots'])) {
 $preview = !empty($_GET['preview']);
 // Walk-in mode: only a logged-in admin (opened from the admin dashboard) gets the "Pay at the store" option.
 $walkin  = !empty($_GET['walkin']) && !empty($_SESSION['admin_id']);
+// Guests must sign in with a verified email before they can book. Staff walk-ins and the admin preview are exempt.
+$authRequired = !($walkin || $preview);
+$authSignedIn = !$authRequired || is_customer();
 $spaInfo = [
     'address' => 'Bella Vista Oasis Spa front desk',
     'hours'   => 'Tuesday to Sunday, 9:00 AM to 6:30 PM',
@@ -453,6 +457,14 @@ $bookingConfig = [
     'oldForm'          => $oldForm,
     'errorMessage'     => $error,
     'startCategory'    => $startCategory,
+    'auth'             => [
+        'required' => $authRequired,
+        'signedIn' => $authSignedIn,
+        'url'      => 'customer_auth.php',
+        'csrf'     => bv_customer_csrf(),
+        'email'    => is_customer() ? (string)$_SESSION['customer_email'] : '',
+        'name'     => is_customer() ? (string)($_SESSION['customer_name'] ?? '') : '',
+    ],
 ];
 ?>
 <!doctype html>
@@ -563,6 +575,61 @@ $bookingConfig = [
 .room-drawer-desc { margin: 10px 0 0; font-size: 13.5px; color: var(--bv-muted); line-height: 1.5; }
 .room-drawer-close { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--bv-line-strong); background: var(--bv-cream); font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .room-drawer-section { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--bv-line); }
+
+/* ---- Treatment info drawer (opens when a service / package card is clicked) ---- */
+.choice-card.treatment-card { cursor: pointer; }
+.choice-card.treatment-card:focus-visible { outline: 2px solid var(--bv-green); outline-offset: 3px; }
+.svc-drawer-photo { position: relative; height: 200px; margin: 16px 0 0; border-radius: 18px; overflow: hidden; background: linear-gradient(160deg, #6e543e, #362417); display: flex; align-items: center; justify-content: center; color: rgba(247, 239, 228, .5); font-size: 44px; }
+.svc-drawer-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.svc-drawer-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.svc-drawer-fact { padding: 10px 14px; border-radius: 14px; background: var(--bv-green-soft); border: 1px solid #dbe7d8; }
+.svc-drawer-fact small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--bv-muted); }
+.svc-drawer-fact strong { display: block; margin-top: 2px; font-family: var(--bv-font-display); font-size: 21px; font-weight: 600; color: var(--bv-ink); line-height: 1.15; }
+.svc-drawer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13.5px; color: var(--bv-ink); }
+.svc-drawer-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 12px; background: var(--bv-sand-soft); }
+.svc-drawer-list li span:last-child { font-weight: 600; white-space: nowrap; }
+.svc-drawer-list.is-includes li { justify-content: flex-start; background: none; padding: 0; }
+.svc-drawer-list.is-includes li::before { content: "✓"; color: var(--bv-green); font-weight: 700; }
+#svcDrawerBtn.is-added { background: var(--bv-green); border-color: var(--bv-green); }
+
+/* ---- Sign up / log in popup (customers must verify their email before booking) ---- */
+#authLogoutLink[hidden] { display: none !important; }
+.auth-backdrop { position: fixed; inset: 0; z-index: 1300; background: rgba(32, 20, 12, .5); backdrop-filter: blur(3px); }
+.auth-backdrop[hidden], .auth-modal[hidden] { display: none !important; }
+.auth-modal { position: fixed; z-index: 1301; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(430px, calc(100vw - 28px)); max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow-y: auto; padding: 32px 32px 26px; background: var(--bv-card); border: 1px solid var(--bv-line); border-radius: 26px; box-shadow: 0 30px 70px rgba(32, 20, 12, .35); font-family: var(--bv-font-body); color: var(--bv-ink); }
+.auth-close { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--bv-line-strong); background: var(--bv-cream); font-size: 18px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: var(--bv-ink); }
+.auth-brand { text-align: center; font-family: var(--bv-font-display); font-size: 19px; letter-spacing: .26em; color: var(--bv-green); }
+.auth-modal h3 { margin: 6px 0 18px; text-align: center; font-family: var(--bv-font-display); font-size: 28px; font-weight: 600; }
+.auth-sub { margin: 0 0 18px; text-align: center; font-size: 13.5px; color: var(--bv-muted); line-height: 1.5; }
+.auth-sub strong { color: var(--bv-ink); word-break: break-all; }
+.auth-tabs[hidden] { display: none !important; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 18px; border-radius: 999px; background: var(--bv-sand); }
+.auth-tabs button { height: 36px; border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--bv-muted); cursor: pointer; }
+.auth-tabs button.active { background: var(--bv-card); color: var(--bv-ink); box-shadow: 0 2px 8px rgba(63, 45, 32, .12); }
+.auth-alert { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.45; background: var(--bv-red-soft); border: 1px solid #f0c9c6; color: var(--bv-red); }
+.auth-alert.ok { background: var(--bv-green-soft); border-color: #cfe0cc; color: #36593b; }
+.auth-alert[hidden] { display: none !important; }
+.auth-form { display: grid; gap: 14px; }
+.auth-form[hidden] { display: none !important; }
+.auth-form label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 500; }
+.auth-modal *, .auth-modal *::before, .auth-modal *::after { box-sizing: border-box; }
+.auth-form input { width: 100%; max-width: 100%; height: 42px; padding: 0 16px; border: 1px solid var(--bv-line); border-radius: 999px; background: #fff; font: inherit; font-size: 14px; color: var(--bv-ink); }
+.auth-form input:focus { outline: 2px solid rgba(100, 133, 104, .35); border-color: var(--bv-green); }
+.auth-form input.has-error { border-color: var(--bv-red); }
+.auth-pw { position: relative; }
+.auth-pw input { padding-right: 62px; }
+.auth-pw button { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--bv-muted-soft); cursor: pointer; padding: 4px 8px; }
+.auth-hint { font-size: 11.5px; color: var(--bv-muted-soft); font-weight: 400; }
+.auth-form .bv-btn { width: 100%; margin-top: 4px; }
+.auth-form .bv-btn[disabled] { opacity: .6; cursor: progress; }
+.auth-code { text-align: center; letter-spacing: .5em; font-size: 22px !important; font-weight: 600; padding-left: 26px !important; }
+.auth-links { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.auth-links button { border: 0; background: none; padding: 0; font: inherit; color: var(--bv-green); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.auth-links button[disabled] { color: var(--bv-muted-soft); text-decoration: none; cursor: default; }
+.auth-toast { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); z-index: 1400; padding: 10px 18px; border-radius: 999px; background: var(--bv-ink); color: #fff; font-size: 13px; box-shadow: 0 10px 30px rgba(32, 20, 12, .3); }
+.auth-toast[hidden] { display: none !important; }
+#email[readonly] { background: var(--bv-sand-soft); color: var(--bv-muted); cursor: not-allowed; }
+@media (max-width: 760px) { .auth-modal { padding: 28px 22px 22px; } }
 .room-drawer-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--bv-muted); margin-bottom: 10px; }
 .guest-fixed-pill { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-radius: var(--bv-radius-pill); background: var(--bv-green-soft); border: 1px solid #cfe0cc; color: #36593b; font-size: 14px; font-weight: 600; }
 .guest-fixed-pill[hidden], .guest-family-select[hidden] { display: none !important; }
@@ -607,15 +674,15 @@ $bookingConfig = [
 /* Dark overlay on the photo (ORIGINAL look restored): the whole card is tinted dark, and it gets darker toward the bottom
    where the text sits. The top is kept a little lighter so the picture is still visible.
    Photo too dark?  Lower the .28 / .40 numbers.   Text hard to read?  Raise the .78 / .95 numbers. */
-.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .28) 0%, rgba(28, 17, 10, .40) 38%, rgba(24, 14, 9, .78) 66%, rgba(22, 13, 8, .95) 100%); }
+.choice-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(32, 20, 12, .08) 0%, rgba(28, 17, 10, .08) 50%, rgba(24, 14, 9, .62) 74%, rgba(22, 13, 8, .94) 100%); }
 .choice-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.thumb-ph { position: relative; z-index: 1; margin-bottom: 135px; color: rgba(247, 239, 228, .45); font-size: 44px; }
+.thumb-ph { position: relative; z-index: 1; margin-bottom: 90px; color: rgba(247, 239, 228, .45); font-size: 44px; }
 
 /* Text block (ORIGINAL layout restored, then lowered a little): the description reserves 3 lines so every card's
    name and price line up. Bottom padding and row gap are smaller than before, so the text sits lower
    and more of the picture shows above it.
    Want the text even lower?  Reduce the 8px bottom padding or the 4px row gap.  Higher?  Raise them. */
-.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 10px; padding: 110px 18px 8px; overflow: visible; }
+.choice-body { position: relative; z-index: 1; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 3px 10px; padding: 0 16px 10px; overflow: visible; }
 .choice-facts { display: contents; }
 
 /* Card text: same look as the homepage treatment menu.
@@ -623,26 +690,29 @@ $bookingConfig = [
    The long selectors + text-fill-color make sure assets/style.css can never turn them dark again. */
 body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fact:not(.price) {
     grid-column: 1 / -1; order: 1;
-    font-family: var(--bv-font-body) !important; font-size: 11px; font-weight: 500; letter-spacing: .24em; text-transform: uppercase;
+    font-family: var(--bv-font-body) !important; font-size: 10px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; line-height: 1.3;
+    min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     color: #e3cb9a !important; -webkit-text-fill-color: #e3cb9a !important;
     text-shadow: 0 1px 8px rgba(0, 0, 0, .55);
 }
 body.booking-page .booking-form-wrap .choice-card .choice-body .choice-name {
     grid-column: 1 / -1; order: 2;
-    font-family: var(--bv-font-display) !important; font-size: 22px; font-weight: 500; line-height: 1.2;
+    font-family: var(--bv-font-display) !important; font-size: 19px; font-weight: 500; line-height: 1.15;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     color: #fff !important; -webkit-text-fill-color: #fff !important;
     text-shadow: 0 2px 14px rgba(0, 0, 0, .5);
 }
 body.booking-page .booking-form-wrap .choice-card .choice-body .choice-desc {
+    /* The full description now opens in the info drawer when the card is clicked, so the card stays compact. */
+    display: none !important;
     grid-column: 1 / -1; order: 3;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 4.5em; margin: 0 0 4px;
     font-family: var(--bv-font-body) !important; font-size: 13px; font-weight: 400; line-height: 1.5;
     color: #f1e6d6 !important; -webkit-text-fill-color: #f1e6d6 !important;
     text-shadow: 0 1px 8px rgba(0, 0, 0, .6);
 }
 body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fact.price {
     grid-column: 1; order: 4;
-    font-family: var(--bv-font-display) !important; font-size: 20px; font-weight: 500;
+    font-family: var(--bv-font-display) !important; font-size: 18px; font-weight: 500;
     color: #fff !important; -webkit-text-fill-color: #fff !important;
     text-shadow: 0 1px 8px rgba(0, 0, 0, .5);
 }
@@ -655,9 +725,9 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
     align-items: center !important;
     justify-content: center !important;
     gap: 5px !important;
-    height: 34px !important;
-    min-height: 34px !important;
-    padding: 0 15px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 13px !important;
     margin: 0 !important;
     border: 1px solid rgba(255, 255, 255, .48) !important;
     border-radius: var(--bv-radius-pill) !important;
@@ -679,7 +749,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 .choice-card.selected .choice-btn .on { display: inline-flex !important; }
 .choice-card.selected .choice-btn .off { display: none !important; }
 
-.guest-assign-wrap { position: relative; grid-column: 1 / -1; order: 6; margin-top: 10px; }
+.guest-assign-wrap { position: relative; grid-column: 1 / -1; order: 6; margin-top: 6px; }
 .guest-assign-wrap[hidden] { display: none !important; }
 .guest-dd-trigger { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 12px; border-radius: var(--bv-radius-pill); border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .96); color: var(--bv-ink); font: inherit; font-size: 12px; cursor: pointer; }
 .guest-dd-trigger strong { color: var(--bv-green); }
@@ -847,7 +917,7 @@ body.booking-page .booking-form-wrap .choice-card .choice-body .choice-facts .fa
 
 .choice-card .choice-facts .fact.price { white-space: nowrap; line-height: 1.1; }
 .choice-card .choice-facts .fact.price small { margin-left: 3px; font-family: var(--bv-font-body); font-size: 11.5px; font-weight: 400; letter-spacing: .02em; opacity: .85; }
-.variant-wrap { grid-column: 1 / -1; order: 6; display: block; margin: 10px 0 0; }
+.variant-wrap { grid-column: 1 / -1; order: 6; display: block; margin: 6px 0 0; }
 .summary-split span { color: var(--bv-muted); font-size: 11.5px; }
 .summary-split strong { color: var(--bv-brown); font-size: 15px; }
 .summary-meta dt { color: var(--bv-muted); }
@@ -1038,6 +1108,21 @@ body.booking-page { overflow-x: hidden; }
     .pay-amounts:not(.is-single) { grid-template-columns: minmax(0, 1fr); }
     .choice-card { flex-basis: 82%; }
 }
+/* Room and service cards: text at the same height on every card */
+body.booking-page .booking-form-wrap .choice-card .choice-body { padding-bottom: 48px; }
+body.booking-page .booking-form-wrap .choice-card .choice-body .choice-name { min-height: 2.3em; align-self: start; margin: 0; }
+body.booking-page .choice-card .choice-body .guest-assign-wrap { position: absolute; left: 16px; right: 16px; bottom: 10px; margin: 0; }
+@media (max-width: 760px) { body.booking-page .booking-form-wrap .choice-card .choice-body { padding-bottom: 58px; } }
+/* Steps: grouped on the right, divided by lines, no circles; the current step has its own color */
+body.booking-page .stepper { align-self: flex-end; justify-content: flex-end; width: fit-content; max-width: 100%; gap: 6px 0; }
+body.booking-page .stepper li { padding: 0 14px; border-left: 1px solid #b8aa9a; }
+body.booking-page .stepper li:first-child { border-left: 0; }
+body.booking-page .stepper li::before, body.booking-page .stepper li::after { content: none !important; }
+body.booking-page .stepper li.active { color: #b4632a; font-weight: 700; }
+@media (max-width: 760px) {
+    body.booking-page .stepper { justify-content: flex-start; }
+    body.booking-page .stepper li { padding: 0 10px; font-size: 12px; }
+}
 </style>
 </head>
 
@@ -1048,7 +1133,7 @@ body.booking-page { overflow-x: hidden; }
     <?php if ($walkin): ?>
     <nav class="nav-links"><a href="admin_dashboard.php?tab=appointments" aria-label="Back to dashboard">← Back<span class="hide-sm"> to dashboard</span></a></nav>
     <?php else: ?>
-    <nav class="nav-links"><a href="track.php" aria-label="Track my booking">Track<span class="hide-sm"> my booking</span></a><a href="index.php" aria-label="Back to website">← Back<span class="hide-sm"> to website</span></a></nav>
+    <nav class="nav-links"><a href="track.php" aria-label="Track my booking">Track<span class="hide-sm"> my booking</span></a><a href="#" id="authLogoutLink" <?= is_customer() ? '' : 'hidden' ?> aria-label="Log out">Log<span class="hide-sm"> </span>out</a><a href="index.php" aria-label="Back to website">← Back<span class="hide-sm"> to website</span></a></nav>
     <?php endif; ?>
 </header>
 <?php endif; ?>
@@ -1158,7 +1243,7 @@ body.booking-page { overflow-x: hidden; }
                 ?>
                 <div class="choice-card treatment-card"
                      data-key="<?= $key ?>" data-type="service" data-category="<?= e($catKey) ?>"
-                     data-id="<?= (int)$s['id'] ?>" data-name="<?= e($s['name']) ?>"
+                     data-id="<?= (int)$s['id'] ?>" data-name="<?= e($s['name']) ?>" data-cat-label="<?= e($catLabel) ?>"
                      data-price="<?= e((string)$s['price']) ?>" data-duration="<?= (int)$s['duration_minutes'] ?>"
                      data-preselect="<?= $selectedService === (int)$s['id'] ? '1' : '0' ?>">
                     <span class="choice-thumb">
@@ -1200,7 +1285,7 @@ body.booking-page { overflow-x: hidden; }
                 <div class="choice-card treatment-card package-card"
                      data-key="<?= $key ?>" data-type="package" data-category="package"
                      data-id="<?= (int)$p['id'] ?>" data-room-type="<?= e($pkgType) ?>"
-                     data-name="<?= e($p['name']) ?>" data-duration="<?= (int)$p['duration_minutes'] ?>"
+                     data-name="<?= e($p['name']) ?>" data-duration="<?= (int)$p['duration_minutes'] ?>" data-cat-label="Spa Package" data-room-label="<?= e($pkgBadge) ?>"
                      data-variants="<?= e(json_encode($vars, JSON_UNESCAPED_UNICODE)) ?>" data-variant="<?= (int)$firstVar['guests'] ?>">
                     <span class="choice-thumb">
                         <?php if ($img): ?><img src="<?= e($img) ?>" alt="<?= e($p['name']) ?>" loading="lazy"><?php else: ?><span class="thumb-ph">❀</span><?php endif; ?>
@@ -1221,7 +1306,7 @@ body.booking-page { overflow-x: hidden; }
                         </span>
                         <?php endif; ?>
                         <span class="choice-facts">
-                            <span class="fact"><?= e($pkgBadge) ?><?= $guestNote ? ' · ' . e($guestNote) : '' ?> · ◷ <?= (int)$p['duration_minutes'] ?> mins</span>
+                            <span class="fact"><?= e($pkgBadge) ?> · ◷ <?= (int)$p['duration_minutes'] ?> mins</span>
                             <span class="fact price js-pkg-price">₱<?= number_format((float)$firstVar['price'], 2) ?></span>
                         </span>
                         <button type="button" class="choice-btn js-toggle-item"><span class="off">+ Add</span><span class="on">✓ Added</span></button>
@@ -1471,6 +1556,7 @@ body.booking-page { overflow-x: hidden; }
             </div>
             <button type="button" class="room-drawer-close" id="closeRoomDrawerBtn">×</button>
         </div>
+        <div class="svc-drawer-photo" id="drawerRoomPhoto"></div>
         <p class="room-drawer-desc" id="drawerRoomDesc"></p>
 
         <div class="room-drawer-section">
@@ -1486,6 +1572,76 @@ body.booking-page { overflow-x: hidden; }
     </div>
     <div style="margin-top:20px;"><button type="button" class="bv-btn bv-btn--primary" style="width:100%;" id="confirmRoomDrawerBtn">Confirm →</button></div>
 </aside>
+
+<div class="room-drawer-backdrop" id="svcDrawerBackdrop"></div>
+<aside class="room-drawer" id="svcDrawer" aria-label="Treatment details">
+    <div>
+        <div class="room-drawer-top">
+            <div>
+                <span class="room-drawer-eyebrow" id="svcDrawerEyebrow">✦ Treatment</span>
+                <h4 class="room-drawer-title" id="svcDrawerName"></h4>
+                <p class="room-drawer-meta" id="svcDrawerMeta"></p>
+            </div>
+            <button type="button" class="room-drawer-close" id="svcDrawerClose" aria-label="Close">×</button>
+        </div>
+        <div class="svc-drawer-photo" id="svcDrawerPhoto"></div>
+        <p class="room-drawer-desc" id="svcDrawerDesc"></p>
+
+        <div class="room-drawer-section">
+            <span class="room-drawer-label">Details</span>
+            <div class="svc-drawer-facts">
+                <div class="svc-drawer-fact"><small>Duration</small><strong id="svcDrawerDuration"></strong></div>
+                <div class="svc-drawer-fact"><small id="svcDrawerPriceLabel">Price</small><strong id="svcDrawerPrice"></strong></div>
+            </div>
+        </div>
+
+        <div class="room-drawer-section" id="svcDrawerExtra" hidden>
+            <span class="room-drawer-label" id="svcDrawerExtraLabel"></span>
+            <ul class="svc-drawer-list" id="svcDrawerExtraList"></ul>
+        </div>
+    </div>
+    <div style="margin-top:20px;"><button type="button" class="bv-btn bv-btn--primary" style="width:100%;" id="svcDrawerBtn">+ Add to booking</button></div>
+</aside>
+
+<div class="auth-backdrop" id="authBackdrop" hidden></div>
+<div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle" hidden>
+    <button type="button" class="auth-close" id="authClose" aria-label="Close">×</button>
+    <h3 id="authTitle">Create your account</h3>
+    <p class="auth-sub" id="authSub" hidden></p>
+
+    <div class="auth-tabs" id="authTabs">
+        <button type="button" data-mode="signup" class="active">Sign up</button>
+        <button type="button" data-mode="login">Log in</button>
+    </div>
+    <div class="auth-alert" id="authAlert" role="alert" hidden></div>
+
+    <form class="auth-form" id="authSignupForm" novalidate autocomplete="on">
+        <label>Full name<input type="text" name="name" id="suName" maxlength="120" placeholder="First and last name" autocomplete="name" required></label>
+        <label>Email address<input type="email" name="email" id="suEmail" maxlength="150" placeholder="name@email.com" autocomplete="email" required></label>
+        <label>Password
+            <span class="auth-pw"><input type="password" name="password" id="suPass" maxlength="72" placeholder="At least 8 characters" autocomplete="new-password" required><button type="button" class="js-auth-show">Show</button></span>
+        </label>
+        <button type="submit" class="bv-btn bv-btn--primary">Create account</button>
+    </form>
+
+    <form class="auth-form" id="authLoginForm" novalidate hidden>
+        <label>Email address<input type="email" name="email" id="liEmail" maxlength="150" placeholder="name@email.com" autocomplete="email" required></label>
+        <label>Password
+            <span class="auth-pw"><input type="password" name="password" id="liPass" maxlength="72" autocomplete="current-password" required><button type="button" class="js-auth-show">Show</button></span>
+        </label>
+        <button type="submit" class="bv-btn bv-btn--primary">Log in</button>
+    </form>
+
+    <form class="auth-form" id="authVerifyForm" novalidate hidden>
+        <label>Verification code<input type="text" id="vCode" class="auth-code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" required></label>
+        <button type="submit" class="bv-btn bv-btn--primary">Verify &amp; continue</button>
+        <div class="auth-links">
+            <button type="button" id="authResend" disabled>Resend code</button>
+            <button type="button" id="authChangeEmail">Use a different email</button>
+        </div>
+    </form>
+</div>
+<div class="auth-toast" id="authToast" role="status" hidden></div>
 
 <script>
 
@@ -1538,6 +1694,90 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
     ['closeRoomDrawerBtn', 'confirmRoomDrawerBtn', 'roomDrawerBackdrop'].forEach(id => byId(id).addEventListener('click', closeDrawer));
     byId('reopenRoomDrawerBtn').addEventListener('click', openDrawer);
 
+    /* ---- Treatment info drawer: click a service / package card to see its picture, description, time and price ---- */
+    (function initTreatmentDrawer() {
+        const drawer = byId('svcDrawer'), backdrop = byId('svcDrawerBackdrop'), addBtn = byId('svcDrawerBtn');
+        let activeCard = null;
+        const isOn = card => card.classList.contains('selected');
+        const refreshBtn = () => {
+            if (!activeCard) return;
+            const on = isOn(activeCard);
+            addBtn.textContent = on ? '✓ Added · Remove' : '+ Add to booking';
+            addBtn.classList.toggle('is-added', on);
+        };
+        const close = () => { drawer.classList.remove('is-open'); backdrop.classList.remove('is-open'); };
+        const fill = card => {
+            const isPkg = card.classList.contains('package-card');
+            const name = card.dataset.name || '', mins = +card.dataset.duration || 0;
+            const desc = card.querySelector('.choice-desc')?.textContent.trim() || '';
+            const imgSrc = card.querySelector('.choice-thumb img')?.getAttribute('src') || '';
+
+            byId('svcDrawerEyebrow').textContent = '✦ ' + (card.dataset.catLabel || (isPkg ? 'Spa Package' : 'Treatment'));
+            byId('svcDrawerName').textContent = name;
+            byId('svcDrawerDuration').textContent = fmtMins(mins);
+            const photo = byId('svcDrawerPhoto');
+            photo.innerHTML = imgSrc ? '<img alt="' + escapeHtml(name) + '" src="' + escapeHtml(imgSrc) + '">' : (isPkg ? '❀' : '✦');
+
+            const extra = byId('svcDrawerExtra'), list = byId('svcDrawerExtraList');
+            if (isPkg) {
+                let vars = []; try { vars = JSON.parse(card.dataset.variants || '[]'); } catch (e) {}
+                const prices = vars.map(v => +v.price).filter(n => n > 0);
+                byId('svcDrawerMeta').textContent = [card.dataset.roomLabel || '', vars.length === 1 ? (vars[0].guests === 1 ? '1 guest' : 'For ' + vars[0].guests + ' guests') : '', fmtMins(mins)].filter(Boolean).join(' · ');
+                byId('svcDrawerPriceLabel').textContent = vars.length > 1 ? 'Price from' : 'Package price';
+                byId('svcDrawerPrice').textContent = prices.length ? formatPeso(Math.min(...prices)) : '—';
+                byId('svcDrawerDesc').textContent = 'A curated bundle for your whole party, charged once.';
+                // What is included: the package description is a comma-separated list
+                const inc = desc.split(',').map(t => t.trim()).filter(Boolean);
+                let html = inc.map(t => '<li>' + escapeHtml(t) + '</li>').join('');
+                extra.hidden = !html;
+                byId('svcDrawerExtraLabel').textContent = 'What is included';
+                list.className = 'svc-drawer-list is-includes';
+                list.innerHTML = html;
+                if (vars.length > 1) {
+                    byId('svcDrawerExtra').hidden = false;
+                    list.className = 'svc-drawer-list';
+                    list.innerHTML = vars.map(v => '<li><span>' + v.guests + ' guests</span><span>' + formatPeso(+v.price) + '</span></li>').join('');
+                    byId('svcDrawerExtraLabel').textContent = 'Price by party size';
+                    byId('svcDrawerDesc').textContent = desc ? 'Includes ' + desc.replace(/\s*,\s*/g, ', ') + '.' : '';
+                }
+            } else {
+                byId('svcDrawerMeta').textContent = fmtMins(mins) + ' · ' + formatPeso(+card.dataset.price || 0);
+                byId('svcDrawerPriceLabel').textContent = 'Price';
+                byId('svcDrawerPrice').textContent = formatPeso(+card.dataset.price || 0);
+                byId('svcDrawerDesc').textContent = desc || 'A relaxing treatment by our certified therapists.';
+                extra.hidden = true;
+                list.innerHTML = '';
+            }
+            refreshBtn();
+        };
+        const open = card => {
+            activeCard = card;
+            fill(card);
+            drawer.classList.add('is-open'); backdrop.classList.add('is-open');
+        };
+
+        document.querySelectorAll('.treatment-card').forEach(card => {
+            card.setAttribute('tabindex', '0');
+            card.addEventListener('click', e => {
+                if (e.target.closest('.choice-btn, .guest-assign-wrap, .guest-dd-menu, .variant-wrap')) return;
+                open(card);
+            });
+            card.addEventListener('keydown', e => {
+                if (e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(card); }
+            });
+        });
+
+        byId('svcDrawerClose').addEventListener('click', close);
+        backdrop.addEventListener('click', close);
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+        addBtn.addEventListener('click', () => {
+            const card = activeCard; if (!card) return;
+            close();
+            // Same as pressing "+ Add" on the card, so every rule (guest picker, package size, sign-in) still applies.
+            setTimeout(() => card.querySelector('.js-toggle-item')?.click(), 120);
+        });
+    })();
+
     function handleAccommodationChange(preferredGuests = null, showDrawer = false) {
         const selected = getSelectedRoomCard();
         document.querySelectorAll('.room-card').forEach(c => c.classList.toggle('selected', c === selected));
@@ -1559,6 +1799,8 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         byId('drawerRoomMeta').textContent = selected.dataset.priceLabel;
         byId('drawerRoomNote').hidden = !(+selected.dataset.price > 0);
         byId('drawerRoomDesc').textContent = selected.dataset.desc;
+        const roomImg = selected.querySelector('.choice-thumb img');
+        byId('drawerRoomPhoto').innerHTML = roomImg ? `<img src="${escapeHtml(roomImg.getAttribute('src'))}" alt="${escapeHtml(selected.dataset.name)}">` : (cat === 'open' ? '✦' : '⌂');
 
         if (pkgLock) {
             byId('guestFixedDisplay').hidden = false;
@@ -2500,6 +2742,166 @@ window.BOOKING_CONFIG = <?= json_encode($bookingConfig, JSON_UNESCAPED_UNICODE |
         if (!/^[a-z]+$/.test(cat)) return;
         document.querySelector(`.choice-tab[data-panel="panel_${cat}"]`)?.click();
     })();
+})();
+</script>
+<script>
+/* Sign-in gate: guests must sign up / log in with a verified email before using the booking tools. */
+(function initAuthGate() {
+    'use strict';
+    const A = (window.BOOKING_CONFIG || {}).auth || {};
+    const $ = id => document.getElementById(id);
+    let signedIn = !!A.signedIn, csrf = A.csrf || '', user = { email: A.email || '', name: A.name || '' };
+    let pending = null, mode = 'signup', pendingEmail = '', resendTimer = null;
+
+    const emailInput = $('email'), nameInput = $('customer_name');
+    const applyIdentity = () => {
+        if (!A.required || !signedIn || !user.email) return;
+        if (emailInput) { emailInput.value = user.email; emailInput.readOnly = true; emailInput.title = 'Verified email'; }
+        if (nameInput && !nameInput.value.trim() && user.name) nameInput.value = user.name;
+    };
+    const syncHeader = () => { const l = $('authLogoutLink'); if (l) l.hidden = !(A.required && signedIn); };
+    applyIdentity(); syncHeader();
+    document.addEventListener('click', e => { if (e.target.closest('#nextBtn, .stepper li')) setTimeout(applyIdentity, 0); });
+
+    if (!A.required) return;
+
+    /* ----- popup helpers ----- */
+    const modal = $('authModal'), backdrop = $('authBackdrop'), alertBox = $('authAlert');
+    const forms = { signup: $('authSignupForm'), login: $('authLoginForm'), verify: $('authVerifyForm') };
+    const titles = {
+        signup: ['Create your account', 'Sign up with a verified email to continue with your reservation.'],
+        login:  ['Welcome back', 'Log in to continue with your reservation.'],
+        verify: ['Check your email', '']
+    };
+    const showAlert = (msg, ok) => { alertBox.textContent = msg || ''; alertBox.hidden = !msg; alertBox.classList.toggle('ok', !!ok); };
+    const toast = msg => { const t = $('authToast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200); };
+
+    function setMode(m) {
+        mode = m; showAlert('');
+        Object.entries(forms).forEach(([k, f]) => { f.hidden = k !== m; });
+        $('authTabs').hidden = m === 'verify';
+        $('authTabs').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+        $('authTitle').textContent = titles[m][0];
+        $('authSub').hidden = m !== 'verify';
+        if (m === 'verify') {
+            $('authSub').innerHTML = 'Code sent to <strong></strong>';
+            $('authSub').querySelector('strong').textContent = pendingEmail;
+        }
+        const first = forms[m].querySelector('input'); if (first) setTimeout(() => first.focus(), 30);
+    }
+    function openModal(m) { modal.hidden = false; backdrop.hidden = false; setMode(m || 'signup'); document.body.style.overflow = 'hidden'; }
+    function closeModal(keepPending) {
+        modal.hidden = true; backdrop.hidden = true; document.body.style.overflow = '';
+        if (!keepPending) pending = null;
+        clearInterval(resendTimer);
+    }
+    const setBusy = (form, busy) => { const b = form.querySelector('button[type="submit"]'); if (b) b.disabled = busy; };
+
+    async function call(action, data) {
+        const body = new URLSearchParams(Object.assign({ action, csrf }, data || {}));
+        try {
+            const r = await fetch(A.url, { method: 'POST', body, credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+            const j = await r.json();
+            if (j && j.csrf) csrf = j.csrf;
+            return j || { ok: false, error: 'Something went wrong. Please try again.' };
+        } catch (err) {
+            return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
+        }
+    }
+
+    function startResendTimer(seconds) {
+        const btn = $('authResend'); let left = Math.max(0, +seconds || 0);
+        clearInterval(resendTimer);
+        const tick = () => {
+            btn.disabled = left > 0;
+            btn.textContent = left > 0 ? `Resend code (${left}s)` : 'Resend code';
+            if (left <= 0) clearInterval(resendTimer);
+            left--;
+        };
+        tick(); resendTimer = setInterval(tick, 1000);
+    }
+    function goVerify(email, wait) {
+        pendingEmail = email; setMode('verify'); $('vCode').value = '';
+        startResendTimer(wait);
+    }
+
+    function authDone(u) {
+        signedIn = true; user = u || user;
+        applyIdentity(); syncHeader();
+        const el = pending; closeModal(true); pending = null;
+        toast('Signed in as ' + user.email);
+        if (el && document.contains(el)) setTimeout(() => el.click(), 150);   // continue what they were doing
+    }
+
+    /* ----- forms ----- */
+    forms.signup.addEventListener('submit', async e => {
+        e.preventDefault(); showAlert('');
+        const f = forms.signup; setBusy(f, true);
+        const r = await call('signup', { name: $('suName').value, email: $('suEmail').value, password: $('suPass').value });
+        setBusy(f, false);
+        if (r.ok && r.step === 'verify') return goVerify(r.email, r.wait);
+        showAlert(r.error || 'Could not create your account.');
+        if (r.exists) { $('liEmail').value = $('suEmail').value; setTimeout(() => setMode('login'), 900); setTimeout(() => showAlert('This email already has an account. Please log in.'), 950); }
+    });
+
+    forms.login.addEventListener('submit', async e => {
+        e.preventDefault(); showAlert('');
+        const f = forms.login; setBusy(f, true);
+        const r = await call('login', { email: $('liEmail').value, password: $('liPass').value });
+        setBusy(f, false);
+        if (r.ok && r.step === 'verify') return goVerify(r.email, r.wait);
+        if (r.ok) return authDone(r.user);
+        showAlert(r.error || 'Could not log in.');
+    });
+
+    async function submitCode() {
+        const code = $('vCode').value.replace(/\D/g, '');
+        if (code.length !== 6) { showAlert('Enter the 6-digit code from your email.'); return; }
+        const f = forms.verify; setBusy(f, true); showAlert('');
+        const r = await call('verify', { email: pendingEmail, code });
+        setBusy(f, false);
+        if (r.ok) return authDone(r.user);
+        showAlert(r.error || 'That code is not valid.');
+        $('vCode').select();
+    }
+    forms.verify.addEventListener('submit', e => { e.preventDefault(); submitCode(); });
+    $('vCode').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); if (e.target.value.length === 6) submitCode(); });
+
+    $('authResend').addEventListener('click', async () => {
+        showAlert(''); $('authResend').disabled = true;
+        const r = await call('resend', { email: pendingEmail });
+        if (r.ok) { startResendTimer(r.wait); showAlert('A new code was sent.', true); }
+        else { showAlert(r.error || 'Could not resend the code.'); startResendTimer(r.wait || 5); }
+    });
+    $('authChangeEmail').addEventListener('click', () => setMode('signup'));
+    $('authTabs').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+    document.querySelectorAll('.js-auth-show').forEach(b => b.addEventListener('click', () => {
+        const inp = b.parentElement.querySelector('input'); const hide = inp.type === 'password';
+        inp.type = hide ? 'text' : 'password'; b.textContent = hide ? 'Hide' : 'Show';
+    }));
+    $('authClose').addEventListener('click', () => closeModal());
+    backdrop.addEventListener('click', () => closeModal());
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+    /* ----- log out ----- */
+    $('authLogoutLink')?.addEventListener('click', async e => {
+        e.preventDefault();
+        await call('logout');
+        location.href = 'book.php';
+    });
+
+    /* ----- the gate: viewing info is free; Select, Add, Confirm and Next ask a signed-out guest to sign in ----- */
+    const GATED = '.js-toggle-item, .room-card .choice-btn, #nextBtn, #submitBtn, #confirmRoomDrawerBtn, .stepper li:not([data-step="1"])';
+    document.addEventListener('click', e => {
+        if (signedIn) return;
+        if (e.target.closest('#authModal, #authBackdrop')) return;
+        const el = e.target.closest(GATED);
+        if (!el) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        pending = el;
+        openModal('signup');
+    }, true);
 })();
 </script>
 </body>
