@@ -2,6 +2,7 @@
 require_once 'config.php';
 require_once 'mailer.php';
 require_once 'slots_lib.php'; // same availability rules as book.php
+require_once 'customer_lib.php'; // customer accounts (verified email)
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: book.php');
@@ -17,6 +18,13 @@ function fail_booking(string $msg, int $step = 1, string $field = ''): void
     header('Location: book.php');
     exit;
 }
+
+/* Only a signed-in customer with a verified email can book (staff walk-ins from the admin dashboard are exempt). */
+$isStaffWalkin = !empty($_SESSION['admin_id']) && !empty($_POST['walkin']);
+if (!$isStaffWalkin && !is_customer()) {
+    fail_booking('Please sign up or log in with a verified email to complete your booking.', 1);
+}
+$customerId = is_customer() ? (int)$_SESSION['customer_id'] : null;
 
 function bv_room_cat(array $r): string
 {
@@ -55,6 +63,7 @@ bv_ensure_booking_col($pdo, 'appointments', 'reference_no', 'VARCHAR(50) NULL');
 bv_ensure_booking_col($pdo, 'appointments', 'proof_image', 'VARCHAR(255) NULL');
 bv_ensure_booking_col($pdo, 'appointments', 'amount_due', 'DECIMAL(10,2) DEFAULT 0.00');
 bv_ensure_booking_col($pdo, 'appointment_items', 'guest_no', 'INT NULL');
+bv_ensure_booking_col($pdo, 'appointments', 'customer_id', 'INT NULL');
 
 /* ---------- Step 1: Accommodation, Guest Services & Add-ons ---------- */
 $roomId      = filter_var($_POST['room_id'] ?? '', FILTER_VALIDATE_INT);
@@ -250,6 +259,9 @@ if ($slotTaken) {
 /* ---------- Step 3: Guest Details ---------- */
 $name  = trim((string)($_POST['customer_name'] ?? ''));
 $email = trim((string)($_POST['email'] ?? ''));
+if ($customerId !== null) {
+    $email = (string)$_SESSION['customer_email'];   // always the verified address, whatever the form says
+}
 $phone = preg_replace('/\D/', '', (string)($_POST['phone'] ?? ''));
 $notes = trim((string)($_POST['notes'] ?? ''));
 
@@ -440,8 +452,8 @@ try {
         booking_code, customer_name, email, phone, service_id, room_id,
         appointment_date, appointment_time, guests, notes,
         total_price, payment_method, payment_provider, payment_plan,
-        payment_status, amount_due, reference_no, proof_image, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        payment_status, amount_due, reference_no, proof_image, status, customer_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 
     $insAppt->execute([
         $bookingCode, $name,
@@ -453,7 +465,7 @@ try {
         $provider, $plan,
         $payStatus, $amountDue,
         $refNo, $proofRelPath,
-        'Pending',
+        'Pending', $customerId,
     ]);
 
     $appointmentId = (int)$pdo->lastInsertId();
